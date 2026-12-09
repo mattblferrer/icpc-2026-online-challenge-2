@@ -1,0 +1,58 @@
+# CLAUDE.md
+
+Heuristic-optimization solution for Codeforces 2291A "Multi-Agent Collaboration Routing" (ICPC 2026 Online Challenge 2).
+Output one valid permutation of N ≤ 500 agents that maximizes a score in [0, 100]. 5 s / 256 MB, one instance per test.
+
+- **PLAN.md**: the algorithm and milestones. Follow it and tick milestones as they are done.
+- **DECISIONS.md**: every decision, established fact and experiment result. **Read it before proposing or trying anything.** Whenever a choice is made, a fact is verified, or an experiment finishes (including failed ones), add a row to the matching section's table. The columns are ID, Date, Title, Description. IDs carry a per-section prefix: U- (user), IM- (implementation), F- (facts), E- (experiments), IR- (rejected ideas). Use the next number for that prefix, and never renumber existing IDs. Don't repeat work it already covers.
+
+## Layout
+
+- `main.cpp`: the submitted solution. Single file, C++17/20, no non-standard libraries.
+- `files/local_scorer.cpp`: official scorer. **Never modify.**
+- `tools/`: instance generator and `bench.py` (Python 3).
+- `tests/`, `bin/`: generated inputs and binaries. Git-ignored.
+
+## Commands
+
+```sh
+g++ -O2 -std=c++17 files/local_scorer.cpp -o bin/local_scorer
+g++ -O2 -std=c++17 main.cpp -o bin/main
+bin/main < tests/X.in > tests/X.out && bin/local_scorer tests/X.in tests/X.out
+python tools/bench.py
+```
+
+The shell is Windows (Git Bash / PowerShell). Binaries may need `.exe`.
+
+## Hard rules for the solution
+
+- **Stdout must be exactly N integers** and nothing else, because any extra token scores 0. Debug output goes to stderr only (e.g. under `#ifdef LOCAL`).
+- **Never output an order you haven't checked.** Check it with `fullEval` against precedence, intervals and `Cost ≤ B` (exact `long long`) before printing. If the check fails, print the best previously valid order.
+- **Time:** stop the search at about 4.6 s using `std::chrono::steady_clock`. Codeforces judges on Windows, so leave margin.
+- The template's `cin >> t` must stay removed: there is one instance per input.
+- Read input with a fast buffered reader. There are up to 500k real tokens.
+
+## Model and effort estimates
+
+Whenever you create a plan, add a plan step, or start implementing something, state the recommended model and effort level for it, with a one-line reason. Put it in PLAN.md's milestones table or in your reply. It is a recommendation; the user decides whether to switch.
+
+| Work type | Model / effort |
+| --- | --- |
+| Doc and log upkeep, renames, lint fixes, ticking milestones | Haiku / low |
+| Well-specified code (parsers, plumbing, scripts), parameter sweeps, running and reading the bench | Sonnet / medium |
+| Correctness-critical algorithm code (feasibility, incremental deltas, validity checks), debugging wrong scores | Opus / high |
+| Open-ended ideation, redesigning the search, diagnosing why a test family scores low | Opus / xhigh |
+
+Move up a level if a step fails twice or touches the "Hard rules" above. Only suggest max effort or a costlier model when there's a clear reason, and say why.
+
+## Working conventions
+
+- Judge a change by running `tools/bench.py` and comparing totals and per-family numbers. Don't judge a single test. Log the result in DECISIONS.md → Experiments, whether you keep or revert the change.
+- Keep the incremental Δ computations consistent with `fullEval`. After changing a move, run a debug check that compares the incremental state to a full recomputation.
+- Ask the user before major direction changes, such as replacing SA or changing the objective formulation.
+
+## Contest rules (must follow)
+
+- This is an individual competition. **Don't share code.** Pushing to the user's **private** GitHub remote is OK. Never make the repo public or push it anywhere else before the contest ends.
+- Codeforces blocks automated fetches (HTTP 403). Ask the user for any problem materials.
+- Only commit or push when the user asks.
