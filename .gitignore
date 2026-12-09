@@ -4,3 +4,4 @@ tests/
 *.out
 __pycache__/
 scripts/.cost-marks.json
+bench_results/

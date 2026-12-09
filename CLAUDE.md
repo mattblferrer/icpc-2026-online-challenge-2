@@ -23,7 +23,10 @@ g++ -O2 -std=c++17 files/local_scorer.cpp -o bin/local_scorer
 g++ -O2 -std=c++17 main.cpp -o bin/main
 bin/main < tests/X.in > tests/X.out && bin/local_scorer tests/X.in tests/X.out
 bin/main tests/X.out < tests/X.in   # fullEval of a given order, printed to stderr (IM-14)
-python tools/bench.py
+python tools/make_tests.py                 # (re)generate tests/tune and tests/holdout (deterministic)
+python tools/gen.py --family mixed --n 300 --seed 7 > tests/X.in
+python tools/bench.py                       # bin/main.exe on tests/tune (--set holdout, or explicit files)
+python tools/bench.py --ab bin/main_best.exe   # A/B: candidate bin/main.exe vs frozen best, same tests
 ```
 
 The shell is Windows (Git Bash / PowerShell). Binaries may need `.exe`.
@@ -46,6 +49,21 @@ Whenever you create a plan, add a plan step, or start implementing something, st
 | Well-specified code (parsers, plumbing, scripts), parameter sweeps, running and reading the bench | Sonnet / medium |
 | Correctness-critical algorithm code (feasibility, incremental deltas, validity checks), debugging wrong scores | Opus / high |
 | Open-ended ideation, redesigning the search, diagnosing why a test family scores low | Opus / xhigh |
+
+### Delegating to project subagents (U-9)
+
+`.claude/agents/` defines one subagent per rubric row, with its model and effort fixed in the frontmatter:
+
+| Agent | Model / effort | Delegate |
+| --- | --- | --- |
+| `doc-keeper` | Haiku / low | Mechanical doc edits whose content is already decided |
+| `bench-runner` | Sonnet / medium | Generator, bench, scripts, parameter sweeps, running and reading the bench |
+| `solver-dev` | Opus / high | Self-contained, well-specified solver changes and debugging in `main.cpp` |
+
+- When a task matches a row and is **self-contained** (it can be fully specified in the prompt), delegate it to that agent instead of doing it in the main session. Give the agent a complete spec: it starts without this conversation's context.
+- Keep in the main session: discussion with the user, open-ended ideation and redesign (Opus / xhigh), and small edits in the middle of a discussion, where re-reading the context would cost more than it saves.
+- The main session checks the agent's report, relays what matters to the user, and handles commits (agents never commit).
+- `scripts/cost.py` counts subagent transcripts, so a `mark` / `since` pair around the delegation captures the agent's cost.
 
 Track what each milestone or task actually used with `scripts/cost.py`:
 
