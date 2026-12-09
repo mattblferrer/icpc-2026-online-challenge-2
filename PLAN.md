@@ -25,7 +25,7 @@ Score = 100 · (Q+G)/U · e^(−Cost/B) · e^(−0.002·E). Maximize the log ins
 ## 2. Input and preprocessing
 
 - Custom `fread` parser. Reals have ≤ 3 digits before and after the decimal point, with no sign or exponent → parse digits by hand. There are up to 500k matrix entries.
-- Store S and R as `double[N][N]` (flat arrays). Keep a precedence bit matrix `prec[u][v]` plus pred/succ adjacency lists.
+- Store Q, S and R as exact integer thousandths (`int`, flat N·N arrays), so G and E are exact integer sums (IM-13). Keep a precedence bit matrix `prec[u][v]` plus pred/succ adjacency lists.
 - **Tighten intervals** (never removes a valid order):
   - topological order: l_v = max(l_v, l_u + 1)
   - reverse topological order: r_u = min(r_u, r_v − 1)
@@ -103,7 +103,7 @@ Actual tokens and cost per milestone are logged in [COST.md](COST.md).
 
 | # | Done | Milestone | Model / effort | Why |
 | --- | --- | --- | --- | --- |
-| 1 | [ ] | Parser + `fullEval`; check on samples 1 and 2 (sample 1, order `2 1 3 4` → 14.0714859355) | Sonnet / medium | Well-specified. Copying the scorer's arithmetic needs care, but no design work. |
+| 1 | [x] | Parser + `fullEval`; check on samples 1 and 2 (sample 1, order `2 1 3 4` → 14.0714859355) | Sonnet / medium | Well-specified. Copying the scorer's arithmetic needs care, but no design work. |
 | 2 | [ ] | Interval tightening + EDF construction + budget repair → always valid output. **First submittable version.** | Opus / high | Correctness-critical scheduling logic. A subtle bug means 0 points on a test. |
 | 3 | [ ] | Generator + bench | Sonnet / medium | Mostly plumbing. The validity-by-construction rules (IM-8) are already set. |
 | 4 | [ ] | SA with the block-exchange move (prefix sums, O(1) Δf) + time control | Opus / high | Incremental Δ, prefix-sum updates and validity checks have to match `fullEval` exactly. Needs temperature calibration. |

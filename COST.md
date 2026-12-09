@@ -19,7 +19,7 @@ Milestone numbers match PLAN.md §7.
 
 | # | Milestone | Estimated model / effort | Actual model / effort | Tokens | Cost | Notes |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1 | Parser + `fullEval` | Sonnet / medium | — | — | — | |
+| 1 | Parser + `fullEval` | Sonnet / medium | Opus 5.5 / medium | 30 in, 14.4k out, 1.30M cache read, 34.4k cache write | **$0.82** | Ran on Opus, above the Sonnet estimate, because the session's model wasn't switched. About a third of it went to recovering the statement and samples from the session-1 transcript (now saved in `files/`). The last few requests weren't in the transcript yet when measured. |
 | 2 | Interval tightening + EDF + budget repair | Opus / high | — | — | — | |
 | 3 | Generator + bench | Sonnet / medium | — | — | — | |
 | 4 | SA with block exchange + time control | Opus / high | — | — | — | |
