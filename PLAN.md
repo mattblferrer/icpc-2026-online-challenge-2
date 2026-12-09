@@ -41,17 +41,25 @@ Score = 100 · (Q+G)/U · e^(−Cost/B) · e^(−0.002·E). Maximize the log ins
 
 The state is always valid: `perm`, `pos[]`, G, E, Cost. Any move that breaks a constraint or makes Cost > B is rejected.
 
+**Primary move: block exchange** (path-preserving, SOP-3-exchange style; see RESEARCH.md §3 and IM-10). Swap adjacent blocks A = π[i..j] and B = π[j+1..k]:
+
+- **ΔCost = ΣO(B)·Σpin(A) − ΣO(A)·Σpin(B)** → O(1) with prefix sums of O and pin over positions. Only the A×B pairs flip order.
+- **ΔG, ΔE:** 3 edges change (π[i−1]→π[i], π[j]→π[j+1], π[k]→π[k+1]) → O(1). Handle i = 1 and k = N, where that edge doesn't exist.
+- **Validity:** no precedence edge a→b with a ∈ A, b ∈ B. Every a ∈ A must satisfy pos+|B| ≤ r_a, and every b ∈ B must satisfy pos−|A| ≥ l_b. Check in O(|A|+|B|), exiting early on the first failure.
+- **On accept:** rotate the range i..k, then update `pos[]` and the prefix sums over i..k.
+- **Special cases it covers:** adjacent swap (|A| = |B| = 1), insert (one block of size 1), or-opt (one block of size 2–3).
+- **Sampling:** pick i, then |A| and |B| from short-biased distributions (mostly 1, sometimes up to about 10–30). Mix single-element blocks with segments.
+
 | Move | Δf computation | Validity check |
 | --- | --- | --- |
-| Adjacent swap | O(1): 3 edges + O_b·pin_a − O_a·pin_b | `!prec[a][b]`, both intervals |
-| Insert x from i to j | edges O(1); ΔCost = ±(pin_x·ΣO − O_x·Σpin) over jumped range | loop the jumped range: no crossing `prec`, shifted agents stay in [l, r] |
-| Swap positions i, j | edges O(1); ΔCost over pairs with in-between agents, O(dist) | no `prec[x][z]`, `prec[z][y]`, `prec[x][y]`; intervals |
-| Or-opt (segment of 2–3) | O(len + dist) | same as insert |
+| Block exchange (primary) | O(1) | O(\|A\|+\|B\|): cross precedence + shifted intervals |
+| Swap positions i, j (secondary) | edges O(1); ΔCost over pairs with in-between agents, O(dist) | no `prec[x][z]`, `prec[z][y]`, `prec[x][y]`; intervals |
 
-- Use the exact Δf = ln(Q+G+ΔG) − ln(Q+G) − ΔCost/B − 0.002·ΔE.
-- Pick move distance from a geometric-like distribution biased short, so the O(dist) checks stay cheap.
+Not used: 2-opt/segment reversal (see IR-2).
+
+- Use the exact Δf = ln(Q+G+ΔG) − ln(Q+G) − ΔCost/B − 0.002·ΔE. Never optimize a simplified proxy (IM-1).
 - **Temperature:** sample a few thousand valid moves and set T₀ ≈ median |Δf|. Cool geometrically to about 1e-3·T₀, with elapsed time as the schedule.
-- **Time:** stop at about 4.6 s using `steady_clock`. Keep the best valid permutation. Recompute G, E and Cost from scratch periodically to stop drift.
+- **Time (IM-11):** read `steady_clock` every 256 iterations and stop at **≈ 4.5 s**. Keep the validated EDF + repair order from the start as the fallback incumbent, so something valid is always printable. Keep the best valid permutation. Recompute G, E and Cost from scratch periodically to stop drift.
 - Optional: 2–3 restarts or perturbations within the time limit, keeping the best.
 
 ## 5. Evaluator and output
@@ -81,19 +89,37 @@ The state is always valid: `perm`, `pos[]`, G, E, Cost. Any move that breaks a c
 
 **Bench output:** per test and per family: points, cost factor e^(−Cost/B), quality (Q+G)/U, risk factor e^(−0.002E), solver wall time (must stay < 5 s). Parse the scorer's `points:` / `cost:` / `gain:` / `risk:` lines, not its exit code.
 
+**Bench hygiene (IM-12):**
+
+- **Two seed sets:** a *tuning* set used during development, and a *held-out* set that is never used for tuning. Check the held-out set only before promoting a version.
+- **A/B against a frozen binary:** copy the current best to `bin/main_best`, and compare each candidate against it on the same tests.
+- **Promotion rule:** a candidate is promoted only if it is valid on 100% of cases, no family drops noticeably, and the total improves (on tuning and held-out). Log the result in DECISIONS.md → Experiments either way.
+- **No test probing or per-test fingerprinting (IR-1).** Gains should come from the algorithm, not from knowing the tests.
+
 ## 7. Milestones
 
 The "Model / effort" column is an estimate (see the rubric in CLAUDE.md). Re-estimate if a step turns out harder or easier than expected.
+"Actual tokens / cost" is filled in after the milestone (see §8 for how).
 
-| # | Done | Milestone | Model / effort | Why |
-| --- | --- | --- | --- | --- |
-| 1 | [ ] | Parser + `fullEval`; check on samples 1 and 2 (sample 1, order `2 1 3 4` → 14.0714859355) | Sonnet / medium | Well-specified. Copying the scorer's arithmetic needs care, but no design work. |
-| 2 | [ ] | Interval tightening + EDF construction + budget repair → always valid output. **First submittable version.** | Opus / high | Correctness-critical scheduling logic. A subtle bug means 0 points on a test. |
-| 3 | [ ] | Generator + bench | Sonnet / medium | Mostly plumbing. The validity-by-construction rules (IM-8) are already set. |
-| 4 | [ ] | SA with adjacent swap + insert | Opus / high | Incremental Δ and validity checks have to match `fullEval` exactly. Needs temperature calibration. |
-| 5a | [ ] | Add swap and or-opt moves | Opus / high | Same delta and validity subtleties as step 4, on harder moves. |
-| 5b | [ ] | Tune T₀, the cooling schedule and the move mix against the bench | Sonnet / medium | Mechanical parameter sweeps, logged in DECISIONS.md. |
-| 6 | [ ] | Restarts and per-family tuning, if the bench shows gaps | Opus / xhigh | Open-ended ideation driven by the bench data. |
-| — | — | Doc upkeep: DECISIONS.md rows, ticking boxes, lint fixes | Haiku / low | Mechanical edits. |
+| # | Done | Milestone | Model / effort | Why | Actual tokens / cost |
+| --- | --- | --- | --- | --- | --- |
+| 1 | [ ] | Parser + `fullEval`; check on samples 1 and 2 (sample 1, order `2 1 3 4` → 14.0714859355) | Sonnet / medium | Well-specified. Copying the scorer's arithmetic needs care, but no design work. | — |
+| 2 | [ ] | Interval tightening + EDF construction + budget repair → always valid output. **First submittable version.** | Opus / high | Correctness-critical scheduling logic. A subtle bug means 0 points on a test. | — |
+| 3 | [ ] | Generator + bench | Sonnet / medium | Mostly plumbing. The validity-by-construction rules (IM-8) are already set. | — |
+| 4 | [ ] | SA with the block-exchange move (prefix sums, O(1) Δf) + time control | Opus / high | Incremental Δ, prefix-sum updates and validity checks have to match `fullEval` exactly. Needs temperature calibration. | — |
+| 5a | [ ] | Add the secondary position-swap move; tune the block-length distribution | Opus / medium | One more O(dist) move. The delta logic is simpler than block exchange, but must still match `fullEval`. | — |
+| 5b | [ ] | Tune T₀, the cooling schedule and the move mix against the bench | Sonnet / medium | Mechanical parameter sweeps, logged in DECISIONS.md. | — |
+| 6 | [ ] | Restarts and per-family tuning, if the bench shows gaps | Opus / xhigh | Open-ended ideation driven by the bench data. | — |
+| — | — | Doc upkeep: DECISIONS.md rows, ticking boxes, lint fixes | Haiku / low | Mechanical edits. | — |
 
 Record results and anything tried in DECISIONS.md as you go, including ideas that didn't help.
+
+## 8. Cost log
+
+How to measure: run `/cost` in Claude Code before and after a milestone or task, and record the difference (tokens in/out and $). Claude can't read the main session's token count itself. It can see subagent token counts, which are listed separately below.
+Milestones go in the §7 column. Everything else (research, planning, doc work) goes in this table.
+
+| Date | Task | Model / effort used | Tokens | Cost | Notes |
+| --- | --- | --- | --- | --- | --- |
+| 2026-12-10 | Initial plan, scorer review, PLAN/DECISIONS/CLAUDE.md setup | Opus 5.5 / — | not measured | not measured | Before cost tracking was set up. |
+| 2026-12-10 | Research: prior contests + literature (RESEARCH.md); applied its recommendations to PLAN/DECISIONS | Opus 5.5 + web-fetch subagents | main session: not measured; subagents ≥ 66.7k | not measured | Subagents: 8.0k (failed Codeforces fetch) + 58.7k (GitHub repo summaries) + one follow-up whose count wasn't reported. Browser pages read inline added to the main session. |

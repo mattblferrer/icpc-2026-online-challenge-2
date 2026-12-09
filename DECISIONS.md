@@ -14,6 +14,7 @@ How to add an entry: add a row to the right section's table. Each section has it
 | U-3 | 2026-12-10 | Private GitHub remote is OK | The contest forbids sharing code, so the remote must stay **private** until the contest ends. Never make it public or push it anywhere else. |
 | U-4 | 2026-12-10 | Decision log uses tables with per-section IDs | Every section of this file is a table with the columns ID, Date, Title, Description. IDs use a per-section prefix (U-, IM-, F-, E-, IR-) and count from 1 within each section, so adding an entry never renumbers existing ones. |
 | U-5 | 2026-12-10 | Estimate model and effort for every plan step | Every planned or implemented step gets a recommended model (Haiku / Sonnet / Opus) and effort level (low → max), using the rubric in CLAUDE.md. Lets cheap work go to cheaper models and keeps high effort for correctness-critical work and ideation. The milestones table in PLAN.md has a "Model / effort" column. |
+| U-6 | 2026-12-10 | Record actual token / API cost per task | After each milestone or task, record the tokens and cost it actually used, read from Claude Code's `/cost` output before and after. Milestones go in a column in PLAN.md and other tasks in PLAN.md's cost log. Shows which steps use the most tokens, to guide cheaper AI use. Claude cannot read its own session token count directly. It can only see subagent token counts. |
 
 ## Implementation decisions
 
@@ -24,10 +25,13 @@ How to add an entry: add a row to the right section's table. Each section has it
 | IM-3 | 2026-12-10 | Cost in exact `long long` | Max ≈ 1.3e14 and B ≤ 1e15. The scorer also uses `long long` and `cost > budget`, so Cost = B is valid. Status: planned. |
 | IM-4 | 2026-12-10 | Pairwise cost form | Cost = constant + Σ over a before b of O_a·pin_b. This gives O(1) adjacent-swap deltas and O(dist) insert/swap deltas. Smith's rule (ascending O/pin) minimizes cost alone. Status: planned. |
 | IM-5 | 2026-12-10 | Starting order: tightened intervals + EDF | Tighten intervals using precedence, then build the order with EDF, breaking ties by Smith ratio. If Cost > B, run a cost-only repair. EDF with modified deadlines is the standard correct method for unit jobs with precedence and release dates/deadlines. Status: planned. |
-| IM-6 | 2026-12-10 | Main search: simulated annealing | Moves: adjacent swap, insert, position swap, or-opt, biased toward short distances. T₀ is calibrated from sampled \|Δf\|. Time-based schedule, stopping at ≈ 4.6 s. Status: planned. |
+| IM-6 | 2026-12-10 | Main search: simulated annealing | Moves: adjacent swap, insert, position swap, or-opt, biased toward short distances. T₀ is calibrated from sampled \|Δf\|. Time-based schedule, stopping at ≈ 4.6 s. Status: planned. Move set superseded by IM-10; time limit superseded by IM-11. |
 | IM-7 | 2026-12-10 | `fullEval` check before printing | `fullEval` copies the scorer's arithmetic. The final order is checked with it before printing, because an invalid output scores 0 for the whole test. Status: planned. |
 | IM-8 | 2026-12-10 | Generator valid by construction | Instances are built from a hidden permutation π\*, because `local_scorer.cpp` does not validate the input. Status: planned. |
 | IM-9 | 2026-12-10 | Bench parses `points:`, not exit code | The scorer returns 1 for invalid output and 2 for usage or file errors. Status: planned. |
+| IM-10 | 2026-12-10 | Block exchange is the primary SA move | Swap adjacent blocks A = π[i..j], B = π[j+1..k] (path-preserving, SOP-3-exchange style; RESEARCH.md §3). ΔCost = ΣO(B)·Σpin(A) − ΣO(A)·Σpin(B) and ΔG/ΔE (3 edges) are both O(1) with prefix sums. Validity is O(\|A\|+\|B\|). It covers adjacent swap, insert and or-opt. The non-adjacent position swap stays as a secondary move. Status: planned. |
+| IM-11 | 2026-12-10 | Time control: stop at ≈ 4.5 s | Read `steady_clock` every 256 iterations and stop at ≈ 4.5 s of 5 s. Keep the validated EDF + repair order as the fallback incumbent. In past Huawei challenges, TLEs cost top contestants many ranks (RESEARCH.md §2). Status: planned. |
+| IM-12 | 2026-12-10 | Bench hygiene: held-out set + A/B | Use a tuning seed set plus a held-out set never used for tuning. A/B every candidate against a frozen `bin/main_best`. Promote only if valid on 100% of cases, no family drops noticeably, and the total improves. Status: planned. |
 
 ## Facts established (don't re-verify)
 
@@ -38,6 +42,8 @@ How to add an entry: add a row to the right section's table. Each section has it
 | F-3 | 2026-12-10 | Scorer verified locally | The scorer compiles with the local g++ (MSYS2 14.2.0) and gives 14.0714859355 for sample 1 with `2 1 3 4`, which matches the statement. |
 | F-4 | 2026-12-10 | Codeforces blocks automated fetches | Plain web fetches get HTTP 403. Contest materials are at the problem page's "Contest materials" link (`problem-a-local_scorer.zip`). The user downloads materials manually. |
 | F-5 | 2026-12-10 | Template reads a test count | The template in `main.cpp` reads `cin >> t`. That line must be removed, since there is one instance per test. |
+| F-6 | 2026-12-10 | Challenge 1 is unrelated | The previous challenge (CF 2251, Aug 2026) was event-driven edge–cloud LLM scheduling. Its solutions give process lessons only, no reusable algorithm. Details in RESEARCH.md §1–2. |
+| F-7 | 2026-12-10 | 2291A = SOP + weighted completion time | G/E + precedence form a sequential ordering problem (precedence-constrained ATSP path). Cost is single-machine ΣwC. The standard SOP move is path-preserving block exchange (SOP-3-exchange), with no reversal. Swapping adjacent blocks A, B gives ΔCost = ΣO(B)·Σpin(A) − ΣO(A)·Σpin(B), which is O(1) with prefix sums. See RESEARCH.md §3. |
 
 ## Experiments and results
 
@@ -50,3 +56,5 @@ For each version benchmarked, record the change, the bench total, per-family not
 
 | ID | Date | Title | Description |
 | --- | --- | --- | --- |
+| IR-1 | 2026-12-10 | Test probing / per-test fingerprinting | Rejected. Some past contestants extracted hidden test data through judge error messages, or picked seeds per test. It's against the spirit of the contest, and useless here because the final tests are fresh seeds (4 siblings per preliminary test). |
+| IR-2 | 2026-12-10 | 2-opt / segment reversal moves | Rejected. Reversing a segment flips every inner edge, which is bad for asymmetric S/R. It also breaks every precedence edge inside the segment, and costs O(len²) to check. The SOP literature uses path-preserving moves instead (IM-10). |
