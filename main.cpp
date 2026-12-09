@@ -584,6 +584,221 @@ vector<int> buildInitial() {
     return best.perm;
 }
 
+// ---------------------------------------------------------------------------
+// Simulated annealing on f = ln(Q+G) − Cost/B − 0.002·E (PLAN §4, IM-1, IM-2, IM-10).
+// The state is always valid (precedence, original intervals, Cost ≤ B); the only
+// move is block exchange A = perm[i..j], B = perm[j+1..k] (0-based). Gm/Em are exact
+// integer thousandths, so the incremental values can never drift from fullEval.
+// ---------------------------------------------------------------------------
+struct SAState : CostLS {
+    ll Gm = 0, Em = 0;
+
+    void initSA(const vector<int>& p) {
+        init(p);
+        recomputeGE();
+    }
+    void recomputeGE() {
+        Gm = Em = 0;
+        for (int k = 0; k + 1 < N; ++k) Gm += S(perm[k], perm[k + 1]), Em += R(perm[k], perm[k + 1]);
+    }
+    // ΔG and ΔE of the block exchange: edges (π[i−1],π[i]), (π[j],π[j+1]), (π[k],π[k+1])
+    // become (π[i−1],π[j+1]), (π[k],π[i]), (π[j],π[k+1]); the outer ones only if they exist.
+    void deltaGE(int i, int j, int k, ll& dG, ll& dE) const {
+        const int a0 = perm[i], a1 = perm[j], b0 = perm[j + 1], b1 = perm[k];
+        dG = (ll)S(b1, a0) - S(a1, b0);
+        dE = (ll)R(b1, a0) - R(a1, b0);
+        if (i > 0) {
+            const int x = perm[i - 1];
+            dG += (ll)S(x, b0) - S(x, a0);
+            dE += (ll)R(x, b0) - R(x, a0);
+        }
+        if (k + 1 < N) {
+            const int y = perm[k + 1];
+            dG += (ll)S(a1, y) - S(b1, y);
+            dE += (ll)R(a1, y) - R(b1, y);
+        }
+    }
+};
+
+// ln(Q+G) with Q+G = 0 (possible only if Q = 0 and G = 0, i.e. 0 points) mapped to a
+// large negative constant, so f is never -inf or NaN and any Q+G > 0 beats it.
+const double LN_ZERO = -1e6;
+inline double lnQG(ll qgM) { return qgM > 0 ? log((double)qgM * 1e-3) : LN_ZERO; }
+inline double fOf(ll Gm, ll Em, ll cost) {
+    return lnQG(QsumM + Gm) - (double)cost / (double)B - 0.002e-3 * (double)Em;
+}
+// Exact Δf of a move from the current integer state. The gain term uses log1p for
+// precision; Q+G hitting or leaving 0 is handled without ln(0).
+inline double deltaF(ll qgM, ll dG, ll dE, ll dC) {
+    double dg;
+    if (dG == 0) dg = 0;
+    else if (qgM > 0 && qgM + dG > 0) dg = log1p((double)dG / (double)qgM);
+    else dg = lnQG(qgM + dG) - lnQG(qgM);
+    return dg - (double)dC / (double)B - 0.002e-3 * (double)dE;
+}
+
+struct FastRng {  // xorshift64*: much cheaper than mt19937_64 in the SA inner loop
+    uint64_t s;
+    explicit FastRng(uint64_t seed) : s(seed ? seed : 88172645463325252ULL) {}
+    inline uint64_t next() {
+        s ^= s >> 12, s ^= s << 25, s ^= s >> 27;
+        return s * 2685821657736338717ULL;
+    }
+    inline uint32_t below(uint32_t n) { return (uint32_t)(((next() >> 32) * (uint64_t)n) >> 32); }
+    inline double unit() { return (double)(next() >> 11) * (1.0 / 9007199254740992.0); }
+};
+
+// Block length: short-biased, mostly 1, sometimes up to 30.
+inline int sampleLen(FastRng& r) {
+    uint32_t x = r.below(100);
+    if (x < 55) return 1;
+    if (x < 80) return 2 + (int)r.below(3);   // 2..4
+    if (x < 95) return 5 + (int)r.below(8);   // 5..12
+    return 13 + (int)r.below(18);             // 13..30
+}
+
+// Samples a block exchange (i, j, k) with lenA + lenB ≤ N. Requires N ≥ 2.
+inline void sampleMove(FastRng& r, int& i, int& j, int& k) {
+    int lenA = min(sampleLen(r), N - 1);
+    int lenB = min(sampleLen(r), N - lenA);
+    i = (int)r.below((uint32_t)(N - lenA - lenB + 1));
+    j = i + lenA - 1;
+    k = j + lenB;
+}
+
+#ifdef LOCAL
+long long saCheckFailures = 0;
+// Debug check: the SA state must be fully valid and match a full recomputation.
+void checkSA(const SAState& s, const char* where) {
+    Eval e = fullEval(s.perm);
+    bool okPos = (int)s.perm.size() == N && s.PO[0] == 0 && s.PP[0] == 0;
+    for (int p = 0; p < N && okPos; ++p)
+        okPos &= s.pos[s.perm[p]] == p && s.PO[p + 1] == s.PO[p] + O[s.perm[p]] &&
+                 s.PP[p + 1] == s.PP[p] + pin[s.perm[p]];
+    bool okEval = e.valid && e.cost == s.cost && e.Gm == s.Gm && e.Em == s.Em;
+    if (!okPos || !okEval) {
+        ++saCheckFailures;
+        cerr << "SA CHECK FAILED at " << where << ": " << (e.valid ? "valid" : e.reason) << " cost " << s.cost
+             << " vs " << e.cost << " G " << s.Gm << " vs " << e.Gm << " E " << s.Em << " vs " << e.Em
+             << (okPos ? "" : " pos/prefix mismatch") << "\n";
+    }
+}
+#else
+inline void checkSA(const SAState&, const char*) {}
+#endif
+
+// Anneals from a valid start until TIME_LIMIT. Returns the best-f order seen (the start
+// itself if SA cannot run). The caller re-checks the result with fullEval.
+vector<int> anneal(const vector<int>& start) {
+    if (N < 2 || elapsed() >= TIME_LIMIT) return start;
+    SAState cur;
+    cur.initSA(start);
+    if (cur.cost > B || !fullEval(start).valid) return start;  // SA keeps Cost ≤ B: needs a valid start
+    checkSA(cur, "start");
+    FastRng R(0x9E3779B97F4A7C15ULL);
+
+#ifdef LOCAL
+    long long checkEvery = 0;  // SA_CHECK_EVERY=K: full state check every K iterations (stress)
+    if (const char* ev = getenv("SA_CHECK_EVERY")) checkEvery = atoll(ev);
+#endif
+
+    // Temperature calibration: median |Δf| over sampled valid, within-budget moves.
+    vector<double> samp;
+    samp.reserve(4000);
+    for (int t = 0; t < 40000 && (int)samp.size() < 4000; ++t) {
+        int i, j, k;
+        sampleMove(R, i, j, k);
+        ll dC = cur.delta(i, j, k);
+        if (cur.cost + dC > B || !cur.valid(i, j, k)) continue;
+        ll dG, dE;
+        cur.deltaGE(i, j, k, dG, dE);
+        double df = fabs(deltaF(QsumM + cur.Gm, dG, dE, dC));
+        if (df > 0 && df < 1e3) samp.push_back(df);
+    }
+    double T0 = 1e-3;
+    if (!samp.empty()) {
+        nth_element(samp.begin(), samp.begin() + samp.size() / 2, samp.end());
+        T0 = samp[samp.size() / 2];
+    }
+    const double T_END = T0 * 1e-3;
+    checkSA(cur, "calibration");
+
+    double curF = fOf(cur.Gm, cur.Em, cur.cost);
+    double bestF = curF;
+    [[maybe_unused]] const double startF = curF;
+    vector<int> best = cur.perm;
+
+    const double tStart = elapsed();
+    const double span = max(1e-9, TIME_LIMIT - tStart);
+    double T = T0;
+    long long iters = 0, accepted = 0, improvedBest = 0, budgetRej = 0, validRej = 0;
+    const long long RESYNC = 1 << 20;  // accepted moves between full recomputations
+    long long nextResync = RESYNC;
+    while (true) {
+        if ((iters & 255) == 0) {
+            double now = elapsed();
+            if (now >= TIME_LIMIT) break;
+            double frac = (now - tStart) / span;
+            T = T0 * pow(T_END / T0, frac);
+        }
+        ++iters;
+        int i, j, k;
+        sampleMove(R, i, j, k);
+        ll dC = cur.delta(i, j, k);
+        if (cur.cost + dC > B) {
+            ++budgetRej;
+            continue;
+        }
+        ll dG, dE;
+        cur.deltaGE(i, j, k, dG, dE);
+        double df = deltaF(QsumM + cur.Gm, dG, dE, dC);
+        if (df < 0) {
+            if (df < -30 * T) continue;
+            if (R.unit() >= exp(df / T)) continue;
+        }
+        if (!cur.valid(i, j, k)) {
+            ++validRej;
+            continue;
+        }
+        cur.apply(i, j, k, dC);
+        cur.Gm += dG, cur.Em += dE;
+        ++accepted;
+        curF = fOf(cur.Gm, cur.Em, cur.cost);
+        if (curF > bestF) {
+            bestF = curF;
+            best = cur.perm;
+            ++improvedBest;
+        }
+#ifdef LOCAL
+        if (checkEvery > 0 && iters % checkEvery == 0) checkSA(cur, "stress");
+#endif
+        if (accepted >= nextResync) {
+            nextResync += RESYNC;
+#ifdef LOCAL
+            checkSA(cur, "resync");
+#endif
+            cur.cost = costOf(cur.perm);
+            cur.recomputeGE();
+            curF = fOf(cur.Gm, cur.Em, cur.cost);
+        }
+    }
+    checkSA(cur, "end");
+#ifdef LOCAL
+    {
+        SAState b;
+        b.initSA(best);
+        checkSA(b, "best");
+        cerr << fixed << setprecision(6) << "SA: T0 " << T0 << " (samples " << samp.size() << ") iters " << iters
+             << " accepted " << accepted << " (" << 100.0 * accepted / max(1LL, iters) << "%) budgetRej "
+             << budgetRej << " validRej " << validRej << " newBest " << improvedBest << "\n"
+             << "SA: start f " << startF << " best f " << bestF << " final f "
+             << curF << " time " << tStart << " -> " << elapsed() << " (" << iters / max(1e-9, elapsed() - tStart)
+             << " it/s)  checkFailures " << saCheckFailures << "\n";
+    }
+#endif
+    return best;
+}
+
 int main(int argc, char** argv) {
     readInput();
 
@@ -599,14 +814,19 @@ int main(int argc, char** argv) {
         return 0;
     }
 
-    vector<int> perm = buildInitial();
-    // Hard rule: check with fullEval before printing (IM-7). buildInitial returns the
-    // lowest-cost order it found; if even that is invalid there is nothing better to print.
-    Eval e = fullEval(perm);
+    vector<int> init = buildInitial();
+    Eval eInit = fullEval(init);
+    vector<int> sa = eInit.valid ? anneal(init) : init;
+    Eval eSA = fullEval(sa);
+    // Hard rule (IM-7): print only an order checked by fullEval. Take the valid one with
+    // more points; if neither is valid, the initial (lowest-cost) order is the best we have.
+    const vector<int>& out = (eSA.valid && (!eInit.valid || eSA.points >= eInit.points)) ? sa : init;
 #ifdef LOCAL
-    printEval(e, cerr);
-    cerr << "time " << elapsed() << "\n";
+    cerr << "initial: ";
+    printEval(eInit, cerr);
+    cerr << "SA best: ";
+    printEval(eSA, cerr);
+    cerr << "printed " << (&out == &sa ? "SA" : "initial") << "  time " << elapsed() << "\n";
 #endif
-    (void)e;
-    printOrder(perm);
+    printOrder(out);
 }

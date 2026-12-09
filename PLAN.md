@@ -106,7 +106,7 @@ Actual tokens and cost per milestone are logged in [COST.md](COST.md).
 | 1 | [x] | Parser + `fullEval`; check on samples 1 and 2 (sample 1, order `2 1 3 4` → 14.0714859355) | Sonnet / medium | Well-specified. Copying the scorer's arithmetic needs care, but no design work. |
 | 2 | [x] | Interval tightening + EDF construction + budget repair → always valid output. **First submittable version.** | Opus / high | Correctness-critical scheduling logic. A subtle bug means 0 points on a test. |
 | 3 | [x] | Generator + bench | Sonnet / medium | Mostly plumbing. The validity-by-construction rules (IM-8) are already set. |
-| 4 | [ ] | SA with the block-exchange move (prefix sums, O(1) Δf) + time control | Opus / high | Incremental Δ, prefix-sum updates and validity checks have to match `fullEval` exactly. Needs temperature calibration. |
+| 4 | [x] | SA with the block-exchange move (prefix sums, O(1) Δf) + time control | Opus / high | Incremental Δ, prefix-sum updates and validity checks have to match `fullEval` exactly. Needs temperature calibration. |
 | 5a | [ ] | Add the secondary position-swap move to SA (its cost Δ and validity already exist in `CostLS`, M2); tune the block-length distribution | Opus / medium | One more O(dist) move. The delta logic is simpler than block exchange, but must still match `fullEval`. |
 | 5b | [ ] | Tune T₀, the cooling schedule and the move mix against the bench | Sonnet / medium | Mechanical parameter sweeps, logged in DECISIONS.md. |
 | 6 | [ ] | Restarts and per-family tuning, if the bench shows gaps | Opus / xhigh | Open-ended ideation driven by the bench data. |
