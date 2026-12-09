@@ -668,15 +668,45 @@ struct FastRng {  // xorshift64*: much cheaper than mt19937_64 in the SA inner l
     inline double unit() { return (double)(next() >> 11) * (1.0 / 9007199254740992.0); }
 };
 
-const uint32_t SWAP_PCT = 25;  // % of SA moves that are position swaps (E-8)
+#ifndef SWAP_PCT_V
+#define SWAP_PCT_V 25
+#endif
+#ifndef L1
+#define L1 15
+#endif
+#ifndef L2
+#define L2 35
+#endif
+#ifndef L3
+#define L3 65
+#endif
+#ifndef LMAX
+#define LMAX 100
+#endif
+#ifndef D1
+#define D1 50
+#endif
+#ifndef D2
+#define D2 80
+#endif
+#ifndef D3
+#define D3 95
+#endif
+#ifndef T0MUL
+#define T0MUL 1.0
+#endif
+#ifndef TENDR
+#define TENDR 1e-3
+#endif
+const uint32_t SWAP_PCT = SWAP_PCT_V;  // % of SA moves that are position swaps (E-8)
 
-// Block length: short-biased, sometimes up to 30 (mix tuned in E-10).
+// Block length: 1 (15%), 2..4 (20%), 5..12 (30%), 13..LMAX (35%); mix tuned in E-13/E-16.
 inline int sampleLen(FastRng& r) {
     uint32_t x = r.below(100);
-    if (x < 40) return 1;
-    if (x < 70) return 2 + (int)r.below(3);   // 2..4
-    if (x < 92) return 5 + (int)r.below(8);   // 5..12
-    return 13 + (int)r.below(18);             // 13..30
+    if (x < L1) return 1;
+    if (x < L2) return 2 + (int)r.below(3);   // 2..4
+    if (x < L3) return 5 + (int)r.below(8);   // 5..12
+    return 13 + (int)r.below(LMAX - 12);      // 13..LMAX
 }
 
 // Samples a block exchange (i, j, k) with lenA + lenB ≤ N. Requires N ≥ 2.
@@ -692,9 +722,9 @@ inline void sampleMove(FastRng& r, int& i, int& j, int& k) {
 // agents can cross long pinned stretches (F-10).
 inline int sampleDist(FastRng& r) {
     uint32_t x = r.below(100);
-    if (x < 50) return 2 + (int)r.below(3);    // 2..4
-    if (x < 80) return 5 + (int)r.below(12);   // 5..16
-    if (x < 95) return 17 + (int)r.below(48);  // 17..64
+    if (x < D1) return 2 + (int)r.below(3);    // 2..4
+    if (x < D2) return 5 + (int)r.below(12);   // 5..16
+    if (x < D3) return 17 + (int)r.below(48);  // 17..64
     return 65 + (int)r.below(436);             // 65..500
 }
 
@@ -778,9 +808,9 @@ vector<int> anneal(const vector<int>& start) {
     double T0 = 1e-3;
     if (!samp.empty()) {
         nth_element(samp.begin(), samp.begin() + samp.size() / 2, samp.end());
-        T0 = samp[samp.size() / 2];
+        T0 = samp[samp.size() / 2] * T0MUL;
     }
-    const double T_END = T0 * 1e-3;
+    const double T_END = T0 * TENDR;
     checkSA(cur, "calibration");
 
     double curF = fOf(cur.Gm, cur.Em, cur.cost);
