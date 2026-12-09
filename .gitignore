@@ -3,3 +3,4 @@ tests/
 *.exe
 *.out
 __pycache__/
+scripts/.cost-marks.json

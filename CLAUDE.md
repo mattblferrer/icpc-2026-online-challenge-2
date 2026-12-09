@@ -4,6 +4,7 @@ Heuristic-optimization solution for Codeforces 2291A "Multi-Agent Collaboration 
 Output one valid permutation of N ≤ 500 agents that maximizes a score in [0, 100]. 5 s / 256 MB, one instance per test.
 
 - **PLAN.md**: the algorithm and milestones. Follow it and tick milestones as they are done.
+- **COST.md**: actual token usage and API cost per milestone and per task.
 - **DECISIONS.md**: every decision, established fact and experiment result. **Read it before proposing or trying anything.** Whenever a choice is made, a fact is verified, or an experiment finishes (including failed ones), add a row to the matching section's table. The columns are ID, Date, Title, Description. IDs carry a per-section prefix: U- (user), IM- (implementation), F- (facts), E- (experiments), IR- (rejected ideas). Use the next number for that prefix, and never renumber existing IDs. Don't repeat work it already covers.
 
 ## Layout
@@ -11,6 +12,7 @@ Output one valid permutation of N ≤ 500 agents that maximizes a score in [0, 1
 - `main.cpp`: the submitted solution. Single file, C++17/20, no non-standard libraries.
 - `files/local_scorer.cpp`: official scorer. **Never modify.**
 - `tools/`: instance generator and `bench.py` (Python 3).
+- `scripts/`: workflow scripts. `cost.py` reports token usage and cost from Claude Code transcripts (see COST.md).
 - `tests/`, `bin/`: generated inputs and binaries. Git-ignored.
 
 ## Commands
@@ -34,7 +36,7 @@ The shell is Windows (Git Bash / PowerShell). Binaries may need `.exe`.
 
 ## Model and effort estimates
 
-Whenever you create a plan, add a plan step, or start implementing something, state the recommended model and effort level for it, with a one-line reason. Put it in PLAN.md's milestones table or in your reply. It is a recommendation; the user decides whether to switch.
+Whenever you create a plan, add a plan step, or start implementing something, state the recommended model and effort level for it, with a one-line reason. Put it in PLAN.md's milestones table (§7) or in your reply. It is a recommendation; the user decides whether to switch.
 
 | Work type | Model / effort |
 | --- | --- |
@@ -43,7 +45,14 @@ Whenever you create a plan, add a plan step, or start implementing something, st
 | Correctness-critical algorithm code (feasibility, incremental deltas, validity checks), debugging wrong scores | Opus / high |
 | Open-ended ideation, redesigning the search, diagnosing why a test family scores low | Opus / xhigh |
 
-After a milestone or task, record what it actually used: the actual tokens and cost in PLAN.md §7 for milestones and §8 for other tasks. You can't read the main session's token count, so ask the user for their `/cost` readings from before and after. Include any subagent token counts you saw. Note when the actual model or effort differed from the estimate.
+Track what each milestone or task actually used with `scripts/cost.py`:
+
+- Run `python scripts/cost.py mark <name>` when starting.
+- When done, run `python scripts/cost.py since <name> --row "<task>"`.
+- Record the result in COST.md: the "Milestones" table or "Other tasks".
+- Note when the actual model or effort differed from the estimate.
+
+The script reads the transcripts itself, so don't ask the user for `/cost` readings.
 
 Move up a level if a step fails twice or touches the "Hard rules" above. Only suggest max effort or a costlier model when there's a clear reason, and say why.
 

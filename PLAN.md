@@ -99,27 +99,17 @@ Not used: 2-opt/segment reversal (see IR-2).
 ## 7. Milestones
 
 The "Model / effort" column is an estimate (see the rubric in CLAUDE.md). Re-estimate if a step turns out harder or easier than expected.
-"Actual tokens / cost" is filled in after the milestone (see §8 for how).
+Actual tokens and cost per milestone are logged in [COST.md](COST.md).
 
-| # | Done | Milestone | Model / effort | Why | Actual tokens / cost |
-| --- | --- | --- | --- | --- | --- |
-| 1 | [ ] | Parser + `fullEval`; check on samples 1 and 2 (sample 1, order `2 1 3 4` → 14.0714859355) | Sonnet / medium | Well-specified. Copying the scorer's arithmetic needs care, but no design work. | — |
-| 2 | [ ] | Interval tightening + EDF construction + budget repair → always valid output. **First submittable version.** | Opus / high | Correctness-critical scheduling logic. A subtle bug means 0 points on a test. | — |
-| 3 | [ ] | Generator + bench | Sonnet / medium | Mostly plumbing. The validity-by-construction rules (IM-8) are already set. | — |
-| 4 | [ ] | SA with the block-exchange move (prefix sums, O(1) Δf) + time control | Opus / high | Incremental Δ, prefix-sum updates and validity checks have to match `fullEval` exactly. Needs temperature calibration. | — |
-| 5a | [ ] | Add the secondary position-swap move; tune the block-length distribution | Opus / medium | One more O(dist) move. The delta logic is simpler than block exchange, but must still match `fullEval`. | — |
-| 5b | [ ] | Tune T₀, the cooling schedule and the move mix against the bench | Sonnet / medium | Mechanical parameter sweeps, logged in DECISIONS.md. | — |
-| 6 | [ ] | Restarts and per-family tuning, if the bench shows gaps | Opus / xhigh | Open-ended ideation driven by the bench data. | — |
-| — | — | Doc upkeep: DECISIONS.md rows, ticking boxes, lint fixes | Haiku / low | Mechanical edits. | — |
+| # | Done | Milestone | Model / effort | Why |
+| --- | --- | --- | --- | --- |
+| 1 | [ ] | Parser + `fullEval`; check on samples 1 and 2 (sample 1, order `2 1 3 4` → 14.0714859355) | Sonnet / medium | Well-specified. Copying the scorer's arithmetic needs care, but no design work. |
+| 2 | [ ] | Interval tightening + EDF construction + budget repair → always valid output. **First submittable version.** | Opus / high | Correctness-critical scheduling logic. A subtle bug means 0 points on a test. |
+| 3 | [ ] | Generator + bench | Sonnet / medium | Mostly plumbing. The validity-by-construction rules (IM-8) are already set. |
+| 4 | [ ] | SA with the block-exchange move (prefix sums, O(1) Δf) + time control | Opus / high | Incremental Δ, prefix-sum updates and validity checks have to match `fullEval` exactly. Needs temperature calibration. |
+| 5a | [ ] | Add the secondary position-swap move; tune the block-length distribution | Opus / medium | One more O(dist) move. The delta logic is simpler than block exchange, but must still match `fullEval`. |
+| 5b | [ ] | Tune T₀, the cooling schedule and the move mix against the bench | Sonnet / medium | Mechanical parameter sweeps, logged in DECISIONS.md. |
+| 6 | [ ] | Restarts and per-family tuning, if the bench shows gaps | Opus / xhigh | Open-ended ideation driven by the bench data. |
+| — | — | Doc upkeep: DECISIONS.md rows, ticking boxes, lint fixes | Haiku / low | Mechanical edits. |
 
 Record results and anything tried in DECISIONS.md as you go, including ideas that didn't help.
-
-## 8. Cost log
-
-How to measure: run `/cost` in Claude Code before and after a milestone or task, and record the difference (tokens in/out and $). Claude can't read the main session's token count itself. It can see subagent token counts, which are listed separately below.
-Milestones go in the §7 column. Everything else (research, planning, doc work) goes in this table.
-
-| Date | Task | Model / effort used | Tokens | Cost | Notes |
-| --- | --- | --- | --- | --- | --- |
-| 2026-12-10 | Initial plan, scorer review, PLAN/DECISIONS/CLAUDE.md setup | Opus 5.5 / — | not measured | not measured | Before cost tracking was set up. |
-| 2026-12-10 | Research: prior contests + literature (RESEARCH.md); applied its recommendations to PLAN/DECISIONS | Opus 5.5 + web-fetch subagents | main session: not measured; subagents ≥ 66.7k | not measured | Subagents: 8.0k (failed Codeforces fetch) + 58.7k (GitHub repo summaries) + one follow-up whose count wasn't reported. Browser pages read inline added to the main session. |

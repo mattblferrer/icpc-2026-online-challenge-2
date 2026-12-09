@@ -1,0 +1,36 @@
+# Cost log
+
+Actual token usage and API cost of the AI work on this project, per milestone and per task. Planning lives in [PLAN.md](PLAN.md). The model/effort estimates are in PLAN.md §7, and the rubric is in [CLAUDE.md](CLAUDE.md).
+
+## How to measure
+
+Use `scripts/cost.py`:
+
+1. At the start of a milestone or task, run `python scripts/cost.py mark <name>` (e.g. `m1`).
+2. At the end, run `python scripts/cost.py since <name> --row "<task description>"`. It prints per-model tokens and cost, plus a ready-made row for the "Other tasks" table.
+3. Milestones go in the "Milestones" table. Everything else (research, planning, doc work) goes in "Other tasks".
+
+`python scripts/cost.py` with no arguments shows the current session's total. The script reads Claude Code's transcripts, including subagents, so Claude can run it itself.
+It slightly underestimates: background requests aren't logged (≈5% of Opus cost in a check against `/cost`), and WebSearch calls are estimated. Use `/cost` when an exact figure matters.
+
+## Milestones
+
+Milestone numbers match PLAN.md §7.
+
+| # | Milestone | Estimated model / effort | Actual model / effort | Tokens | Cost | Notes |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | Parser + `fullEval` | Sonnet / medium | — | — | — | |
+| 2 | Interval tightening + EDF + budget repair | Opus / high | — | — | — | |
+| 3 | Generator + bench | Sonnet / medium | — | — | — | |
+| 4 | SA with block exchange + time control | Opus / high | — | — | — | |
+| 5a | Secondary position-swap move; block-length tuning | Opus / medium | — | — | — | |
+| 5b | Tune T₀, cooling schedule, move mix | Sonnet / medium | — | — | — | |
+| 6 | Restarts and per-family tuning | Opus / xhigh | — | — | — | |
+
+## Other tasks
+
+| Date | Task | Model / effort used | Tokens | Cost | Notes |
+| --- | --- | --- | --- | --- | --- |
+| 2026-12-10 | Initial plan, scorer review, PLAN/DECISIONS/CLAUDE.md setup | Opus 5.5 / high | in session total below | in session total below | No reading before or after, so it can't be split out from the session total. |
+| 2026-12-10 | Research: prior contests + literature (RESEARCH.md); applied its recommendations to PLAN/DECISIONS | Opus 5.5 + web-fetch subagents | in session total below; subagents ≥ 66.7k | in session total below | Subagents: 8.0k (failed Codeforces fetch) + 58.7k (GitHub repo summaries) + one follow-up whose count wasn't reported. Browser pages read inline added to the main session. |
+| 2026-12-10 | **Session 1 total** (both rows above) | Opus 5.5 (main) + Haiku 5.5 (web-fetch subagents and web searches) | Opus: 2.3k in, 68.7k out, 7.4M cache read, 206.6k cache write. Haiku: 104.4k in, 23.3k out, 323.2k cache read, 95.2k cache write, 7 web searches | **$4.63** (Opus $4.52, Haiku $0.11) | From `/cost`: 12m 51s API time, 37m 15s wall time, +387/−57 lines. Cache reads are most of the Opus cost: each turn re-reads the growing context. Running `/clear` between milestones keeps later turns cheaper. |
