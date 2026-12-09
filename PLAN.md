@@ -33,8 +33,8 @@ Score = 100 · (Q+G)/U · e^(−Cost/B) · e^(−0.002·E). Maximize the log ins
 
 ## 3. Feasible starting order
 
-1. **Positions + precedence:** fill k = 1..N. Among available agents (all preds placed, l ≤ k), pick the smallest tightened deadline r (EDF). Break ties by Smith ratio O/pin so the start is already cheap.
-2. **Budget:** if Cost > B, run a cost-only local search with the moves from §4 (constraints kept hard) until Cost ≤ B. Fallback: EDF restarts with perturbed tie-breaks.
+1. **Positions + precedence:** fill k = 1..N. EDF (smallest tightened deadline r among available agents) always keeps a feasible partial order feasible. The greedy prefers the available agent with the best Smith ratio O/pin instead, but only if EDF can still complete the rest (exact check, up to 8 candidates per position). Otherwise it takes the EDF choice (IM-16).
+2. **Budget:** cost-only descent with block exchange **and** position swap (both O(1) ΔCost), always run to a local minimum. If Cost > B, iterated local search (random valid kicks + descent) with a randomized-Smith restart every 20 iterations, until Cost ≤ B or 4.5 s (IM-17). Block exchange alone is not enough (F-10).
    A valid order is guaranteed to exist, so this must always succeed. An output that is valid but poor still scores > 0.
 
 ## 4. Main search: simulated annealing on f
@@ -53,7 +53,7 @@ The state is always valid: `perm`, `pos[]`, G, E, Cost. Any move that breaks a c
 | Move | Δf computation | Validity check |
 | --- | --- | --- |
 | Block exchange (primary) | O(1) | O(\|A\|+\|B\|): cross precedence + shifted intervals |
-| Swap positions i, j (secondary) | edges O(1); ΔCost over pairs with in-between agents, O(dist) | no `prec[x][z]`, `prec[z][y]`, `prec[x][y]`; intervals |
+| Swap positions p < q (secondary, required: F-10) | edges O(1); ΔCost = (pin_x − pin_y)·ΣO(mid) + (O_y − O_x)·Σpin(mid) + O_y·pin_x − O_x·pin_y, **O(1)** with prefix sums | no successor of x in (p, q], no predecessor of y in [p, q); intervals of x and y |
 
 Not used: 2-opt/segment reversal (see IR-2).
 
@@ -104,10 +104,10 @@ Actual tokens and cost per milestone are logged in [COST.md](COST.md).
 | # | Done | Milestone | Model / effort | Why |
 | --- | --- | --- | --- | --- |
 | 1 | [x] | Parser + `fullEval`; check on samples 1 and 2 (sample 1, order `2 1 3 4` → 14.0714859355) | Sonnet / medium | Well-specified. Copying the scorer's arithmetic needs care, but no design work. |
-| 2 | [ ] | Interval tightening + EDF construction + budget repair → always valid output. **First submittable version.** | Opus / high | Correctness-critical scheduling logic. A subtle bug means 0 points on a test. |
+| 2 | [x] | Interval tightening + EDF construction + budget repair → always valid output. **First submittable version.** | Opus / high | Correctness-critical scheduling logic. A subtle bug means 0 points on a test. |
 | 3 | [ ] | Generator + bench | Sonnet / medium | Mostly plumbing. The validity-by-construction rules (IM-8) are already set. |
 | 4 | [ ] | SA with the block-exchange move (prefix sums, O(1) Δf) + time control | Opus / high | Incremental Δ, prefix-sum updates and validity checks have to match `fullEval` exactly. Needs temperature calibration. |
-| 5a | [ ] | Add the secondary position-swap move; tune the block-length distribution | Opus / medium | One more O(dist) move. The delta logic is simpler than block exchange, but must still match `fullEval`. |
+| 5a | [ ] | Add the secondary position-swap move to SA (its cost Δ and validity already exist in `CostLS`, M2); tune the block-length distribution | Opus / medium | One more O(dist) move. The delta logic is simpler than block exchange, but must still match `fullEval`. |
 | 5b | [ ] | Tune T₀, the cooling schedule and the move mix against the bench | Sonnet / medium | Mechanical parameter sweeps, logged in DECISIONS.md. |
 | 6 | [ ] | Restarts and per-family tuning, if the bench shows gaps | Opus / xhigh | Open-ended ideation driven by the bench data. |
 | — | — | Doc upkeep: DECISIONS.md rows, ticking boxes, lint fixes | Haiku / low | Mechanical edits. |
