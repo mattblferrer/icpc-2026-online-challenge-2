@@ -586,9 +586,10 @@ vector<int> buildInitial() {
 
 // ---------------------------------------------------------------------------
 // Simulated annealing on f = ln(Q+G) − Cost/B − 0.002·E (PLAN §4, IM-1, IM-2, IM-10).
-// The state is always valid (precedence, original intervals, Cost ≤ B); the only
-// move is block exchange A = perm[i..j], B = perm[j+1..k] (0-based). Gm/Em are exact
-// integer thousandths, so the incremental values can never drift from fullEval.
+// The state is always valid (precedence, original intervals, Cost ≤ B). Moves: block
+// exchange A = perm[i..j], B = perm[j+1..k] (0-based), and the non-adjacent position swap
+// of perm[p], perm[q] (q − p ≥ 2), which lets agents cross pinned elements (F-10).
+// Gm/Em are exact integer thousandths, so the incremental values can never drift from fullEval.
 // ---------------------------------------------------------------------------
 struct SAState : CostLS {
     ll Gm = 0, Em = 0;
@@ -616,6 +617,25 @@ struct SAState : CostLS {
             const int y = perm[k + 1];
             dG += (ll)S(a1, y) - S(b1, y);
             dE += (ll)R(a1, y) - R(b1, y);
+        }
+    }
+    // ΔG and ΔE of the position swap x = π[p], y = π[q], q − p ≥ 2: edges (π[p−1],x),
+    // (x,π[p+1]), (π[q−1],y), (y,π[q+1]) become (π[p−1],y), (y,π[p+1]), (π[q−1],x),
+    // (x,π[q+1]); the outer ones only if they exist. For q − p = 2, π[p+1] = π[q−1] = m and
+    // the inner edges (x,m), (m,y) become (y,m), (m,x): still the same four terms.
+    void swapDeltaGE(int p, int q, ll& dG, ll& dE) const {
+        const int x = perm[p], y = perm[q], u = perm[p + 1], v = perm[q - 1];
+        dG = (ll)S(y, u) + S(v, x) - S(x, u) - S(v, y);
+        dE = (ll)R(y, u) + R(v, x) - R(x, u) - R(v, y);
+        if (p > 0) {
+            const int a = perm[p - 1];
+            dG += (ll)S(a, y) - S(a, x);
+            dE += (ll)R(a, y) - R(a, x);
+        }
+        if (q + 1 < N) {
+            const int w = perm[q + 1];
+            dG += (ll)S(x, w) - S(y, w);
+            dE += (ll)R(x, w) - R(y, w);
         }
     }
 };
@@ -648,12 +668,14 @@ struct FastRng {  // xorshift64*: much cheaper than mt19937_64 in the SA inner l
     inline double unit() { return (double)(next() >> 11) * (1.0 / 9007199254740992.0); }
 };
 
-// Block length: short-biased, mostly 1, sometimes up to 30.
+const uint32_t SWAP_PCT = 25;  // % of SA moves that are position swaps (E-8)
+
+// Block length: short-biased, sometimes up to 30 (mix tuned in E-10).
 inline int sampleLen(FastRng& r) {
     uint32_t x = r.below(100);
-    if (x < 55) return 1;
-    if (x < 80) return 2 + (int)r.below(3);   // 2..4
-    if (x < 95) return 5 + (int)r.below(8);   // 5..12
+    if (x < 40) return 1;
+    if (x < 70) return 2 + (int)r.below(3);   // 2..4
+    if (x < 92) return 5 + (int)r.below(8);   // 5..12
     return 13 + (int)r.below(18);             // 13..30
 }
 
@@ -664,6 +686,34 @@ inline void sampleMove(FastRng& r, int& i, int& j, int& k) {
     i = (int)r.below((uint32_t)(N - lenA - lenB + 1));
     j = i + lenA - 1;
     k = j + lenB;
+}
+
+// Swap distance d = q − p ≥ 2: short-biased (apply costs O(d)), occasionally long so
+// agents can cross long pinned stretches (F-10).
+inline int sampleDist(FastRng& r) {
+    uint32_t x = r.below(100);
+    if (x < 50) return 2 + (int)r.below(3);    // 2..4
+    if (x < 80) return 5 + (int)r.below(12);   // 5..16
+    if (x < 95) return 17 + (int)r.below(48);  // 17..64
+    return 65 + (int)r.below(436);             // 65..500
+}
+
+// One SA move: a block exchange (i, j, k), or a position swap (p, q) = (i, k) with
+// k − i ≥ 2 when isSwap. Requires N ≥ 2 (swaps only when N ≥ 3).
+struct Move {
+    bool isSwap;
+    int i, j, k;
+};
+inline void sampleAny(FastRng& r, Move& m) {
+    if (N >= 3 && r.below(100) < SWAP_PCT) {
+        m.isSwap = true;
+        int d = min(sampleDist(r), N - 1);
+        m.i = (int)r.below((uint32_t)(N - d));
+        m.k = m.i + d;
+        return;
+    }
+    m.isSwap = false;
+    sampleMove(r, m.i, m.j, m.k);
 }
 
 #ifdef LOCAL
@@ -705,16 +755,26 @@ vector<int> anneal(const vector<int>& start) {
     // Temperature calibration: median |Δf| over sampled valid, within-budget moves.
     vector<double> samp;
     samp.reserve(4000);
+    long long calValid = 0;  // valid within-budget moves seen (including Δf = 0)
     for (int t = 0; t < 40000 && (int)samp.size() < 4000; ++t) {
-        int i, j, k;
-        sampleMove(R, i, j, k);
-        ll dC = cur.delta(i, j, k);
-        if (cur.cost + dC > B || !cur.valid(i, j, k)) continue;
-        ll dG, dE;
-        cur.deltaGE(i, j, k, dG, dE);
+        Move m;
+        sampleAny(R, m);
+        ll dC, dG, dE;
+        if (m.isSwap) {
+            dC = cur.swapDelta(m.i, m.k);
+            if (cur.cost + dC > B || !cur.swapValid(m.i, m.k)) continue;
+            cur.swapDeltaGE(m.i, m.k, dG, dE);
+        } else {
+            dC = cur.delta(m.i, m.j, m.k);
+            if (cur.cost + dC > B || !cur.valid(m.i, m.j, m.k)) continue;
+            cur.deltaGE(m.i, m.j, m.k, dG, dE);
+        }
+        ++calValid;
         double df = fabs(deltaF(QsumM + cur.Gm, dG, dE, dC));
         if (df > 0 && df < 1e3) samp.push_back(df);
     }
+    // No valid move in 40000 samples (e.g. a fully pinned order): SA cannot move.
+    if (calValid == 0) return start;
     double T0 = 1e-3;
     if (!samp.empty()) {
         nth_element(samp.begin(), samp.begin() + samp.size() / 2, samp.end());
@@ -732,6 +792,9 @@ vector<int> anneal(const vector<int>& start) {
     const double span = max(1e-9, TIME_LIMIT - tStart);
     double T = T0;
     long long iters = 0, accepted = 0, improvedBest = 0, budgetRej = 0, validRej = 0;
+#ifdef LOCAL
+    long long swapAccepted = 0, swapValidRej = 0;
+#endif
     const long long RESYNC = 1 << 20;  // accepted moves between full recomputations
     long long nextResync = RESYNC;
     while (true) {
@@ -742,27 +805,35 @@ vector<int> anneal(const vector<int>& start) {
             T = T0 * pow(T_END / T0, frac);
         }
         ++iters;
-        int i, j, k;
-        sampleMove(R, i, j, k);
-        ll dC = cur.delta(i, j, k);
+        Move m;
+        sampleAny(R, m);
+        const ll dC = m.isSwap ? cur.swapDelta(m.i, m.k) : cur.delta(m.i, m.j, m.k);
         if (cur.cost + dC > B) {
             ++budgetRej;
             continue;
         }
         ll dG, dE;
-        cur.deltaGE(i, j, k, dG, dE);
+        if (m.isSwap) cur.swapDeltaGE(m.i, m.k, dG, dE);
+        else cur.deltaGE(m.i, m.j, m.k, dG, dE);
         double df = deltaF(QsumM + cur.Gm, dG, dE, dC);
         if (df < 0) {
             if (df < -30 * T) continue;
             if (R.unit() >= exp(df / T)) continue;
         }
-        if (!cur.valid(i, j, k)) {
+        if (m.isSwap ? !cur.swapValid(m.i, m.k) : !cur.valid(m.i, m.j, m.k)) {
             ++validRej;
+#ifdef LOCAL
+            if (m.isSwap) ++swapValidRej;
+#endif
             continue;
         }
-        cur.apply(i, j, k, dC);
+        if (m.isSwap) cur.applySwap(m.i, m.k, dC);
+        else cur.apply(m.i, m.j, m.k, dC);
         cur.Gm += dG, cur.Em += dE;
         ++accepted;
+#ifdef LOCAL
+        if (m.isSwap) ++swapAccepted;
+#endif
         curF = fOf(cur.Gm, cur.Em, cur.cost);
         if (curF > bestF) {
             bestF = curF;
@@ -790,7 +861,8 @@ vector<int> anneal(const vector<int>& start) {
         checkSA(b, "best");
         cerr << fixed << setprecision(6) << "SA: T0 " << T0 << " (samples " << samp.size() << ") iters " << iters
              << " accepted " << accepted << " (" << 100.0 * accepted / max(1LL, iters) << "%) budgetRej "
-             << budgetRej << " validRej " << validRej << " newBest " << improvedBest << "\n"
+             << budgetRej << " validRej " << validRej << " newBest " << improvedBest << " | swaps: accepted "
+             << swapAccepted << " validRej " << swapValidRej << " | calValid " << calValid << "\n"
              << "SA: start f " << startF << " best f " << bestF << " final f "
              << curF << " time " << tStart << " -> " << elapsed() << " (" << iters / max(1e-9, elapsed() - tStart)
              << " it/s)  checkFailures " << saCheckFailures << "\n";

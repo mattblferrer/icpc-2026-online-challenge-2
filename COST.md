@@ -23,7 +23,7 @@ Milestone numbers match PLAN.md §7.
 | 2 | Interval tightening + EDF + budget repair | Opus / high | Opus 5.5 / medium | 29 in, 34.0k out, 1.98M cache read, 37.8k cache write | **$1.38** | Effort was medium, below the high estimate. Includes the brute-force/DP validity harness and the swap-move fix (F-10). The last few requests weren't in the transcript yet when measured. |
 | 3 | Generator + bench | Sonnet / medium | Sonnet 5.5 / medium (subagent) + Opus 5.5 (main: spec, review) | Sonnet: 28 in, 35.9k out, 980.1k cache read, 100.8k cache write. Opus: 11 in, 5.9k out, 796.8k cache read, 11.3k cache write | **$1.08** (Sonnet $0.71, Opus $0.37) | First delegated milestone (U-9). Sonnet did the build: 103k subagent tokens, 4.4 min. |
 | 4 | SA with block exchange + time control | Opus / high | Opus 5.5 / high (`solver-dev` subagent) + Opus 5.5 (main: spec, review) | 63 in, 30.8k out, 2.57M cache read, 128.7k cache write | **$1.84** | Matched the estimate. Subagent: 110k tokens, 29 tool uses, 9.6 min. Tune 1028.8 → 1402.8, holdout 1021.9 → 1407.8 (E-4). |
-| 5a | Secondary position-swap move; block-length tuning | Opus / medium | — | — | — | |
+| 5a | Secondary position-swap move; block-length tuning | Opus / medium | Opus 5.5 / high (`solver-dev` subagent, fixed effort) + Opus 5.5 (main: spec, review) | 86 in, 33.4k out, 3.77M cache read, 111.5k cache write | **$2.01** | Effort above the medium estimate: the `solver-dev` agent always runs at high. Subagent: 123k tokens, 39 tool uses, 14 min (stopped once by the user, then resumed). 5 variants (E-6…E-10). Tune 1398.4 → 1449.0, holdout ≈ +44 to +49. |
 | 5b | Tune T₀, cooling schedule, move mix | Sonnet / medium | — | — | — | |
 | 6 | Restarts and per-family tuning | Opus / xhigh | — | — | — | |
 
