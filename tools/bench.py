@@ -167,7 +167,9 @@ def main():
     ap.add_argument("--ab", metavar="BEST_BIN", help="also run this binary and print deltas (cand - best)")
     ap.add_argument("--jobs", type=int, default=8)
     ap.add_argument("--quiet", action="store_true", help="no per-test table")
+    ap.add_argument("--timeout", type=float, default=TIMEOUT, help="solver timeout in s (default %(default)s)")
     a = ap.parse_args()
+    globals()["TIMEOUT"] = a.timeout
 
     need(SCORER, "scorer")
     exe = need(os.path.abspath(a.bin), "solver")

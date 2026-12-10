@@ -14,6 +14,7 @@ Output one valid permutation of N ≤ 500 agents that maximizes a score in [0, 1
 - `files/statement.md`, `files/samples/`: problem statement and the two samples (`.in` / `.ans`).
 - `tools/`: instance generator and `bench.py` (Python 3).
 - `scripts/`: workflow scripts. `cost.py` reports token usage and cost from Claude Code transcripts (see COST.md).
+- `cf_results/`: per-test Codeforces points of each submission (`<milestone>_<commit>.txt`), pasted by the user (F-14).
 - `tests/`, `bin/`: generated inputs and binaries. Git-ignored.
 
 ## Commands
@@ -27,6 +28,7 @@ python tools/make_tests.py                 # (re)generate tests/tune and tests/h
 python tools/gen.py --family mixed --n 300 --seed 7 > tests/X.in
 python tools/bench.py                       # bin/main.exe on tests/tune (--set holdout, or explicit files)
 python tools/bench.py --ab bin/main_best.exe   # A/B: candidate bin/main.exe vs frozen best, same tests
+g++ -O2 -std=c++17 -DTLIM=45 main.cpp -o bin/main_long45.exe   # long-run reference (bench with --timeout 70)
 ```
 
 The shell is Windows (Git Bash / PowerShell). Binaries may need `.exe`.

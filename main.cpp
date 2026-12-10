@@ -187,7 +187,10 @@ void printOrder(const vector<int>& perm) {
 // ---------------------------------------------------------------------------
 const auto T_START = chrono::steady_clock::now();
 inline double elapsed() { return chrono::duration<double>(chrono::steady_clock::now() - T_START).count(); }
-const double TIME_LIMIT = 4.5;
+#ifndef TLIM
+#define TLIM 4.5
+#endif
+const double TIME_LIMIT = TLIM;  // search stop (IM-11); -DTLIM=... only for local long-run references
 mt19937_64 rng(20261210);  // fixed seed: runs are reproducible
 
 ll costOf(const vector<int>& perm) {
@@ -734,7 +737,85 @@ struct Move {
     bool isSwap;
     int i, j, k;
 };
-inline void sampleAny(FastRng& r, Move& m) {
+// ---------------------------------------------------------------------------
+// Candidate-edge moves (M6): build a block exchange or swap that creates a chosen edge
+// (a, b) taken from a top-K list. Edge weight in f units times (Q+G):
+//   w(a, b) = S(a, b) − λ·R(a, b), λ = 0.002·(Q+G) (reals), from Δf = ΔG/(Q+G) − 0.002·ΔE.
+// The move itself is an ordinary block exchange / swap: deltas, validity and apply are
+// the shared ones, so only the sampler is new.
+// ---------------------------------------------------------------------------
+#ifndef TGT_PCT_V
+#define TGT_PCT_V 0
+#endif
+#ifndef TGT_K
+#define TGT_K 10
+#endif
+#ifndef TGT_SWAP
+#define TGT_SWAP 25
+#endif
+const uint32_t TGT_PCT = TGT_PCT_V;  // % of SA moves that are candidate-edge moves
+vector<int> candSucc, candPred;      // N × K: best successors of a / best predecessors of b
+int candK = 0;
+
+void buildCandidates(double qgReal) {
+    candK = min(TGT_K, N - 1);
+    candSucc.assign((size_t)N * max(candK, 1), 0);
+    candPred.assign((size_t)N * max(candK, 1), 0);
+    if (candK <= 0) return;
+    const double lam = 0.002 * qgReal;
+    vector<pair<double, int>> v(N);
+    for (int a = 0; a < N; ++a) {  // successors of a
+        int c = 0;
+        for (int b = 0; b < N; ++b)
+            if (b != a) v[c++] = {-(S(a, b) - lam * R(a, b)), b};
+        partial_sort(v.begin(), v.begin() + candK, v.begin() + c);
+        for (int t = 0; t < candK; ++t) candSucc[(size_t)a * candK + t] = v[t].second;
+    }
+    for (int b = 0; b < N; ++b) {  // predecessors of b
+        int c = 0;
+        for (int a = 0; a < N; ++a)
+            if (a != b) v[c++] = {-(S(a, b) - lam * R(a, b)), a};
+        partial_sort(v.begin(), v.begin() + candK, v.begin() + c);
+        for (int t = 0; t < candK; ++t) candPred[(size_t)b * candK + t] = v[t].second;
+    }
+}
+
+// Samples a move that makes b directly follow a, for (a, b) from the candidate lists.
+// Returns false if the pair is already adjacent or no index triple fits.
+inline bool sampleTargeted(FastRng& r, const CostLS& st, Move& m) {
+    int a, b;
+    const int x = (int)r.below((uint32_t)N), t = (int)r.below((uint32_t)candK);
+    if (r.next() & 1) a = x, b = candSucc[(size_t)x * candK + t];
+    else b = x, a = candPred[(size_t)x * candK + t];
+    const int pa = st.pos[a], pb = st.pos[b];
+    if (pb == pa + 1) return false;
+    if (r.below(100) < TGT_SWAP) {  // swap: put b at pa+1, or a at pb−1
+        int p, q;
+        if (r.next() & 1) p = pa + 1, q = pb;
+        else p = pb - 1, q = pa;
+        if (p > q) swap(p, q);
+        if (p < 0 || q >= N || q - p < 2) return false;
+        m.isSwap = true, m.i = p, m.k = q;
+        return true;
+    }
+    m.isSwap = false;
+    const int len = sampleLen(r);
+    if (pb > pa + 1) {
+        if (r.next() & 1) {  // move the block starting at b to right after a
+            m.i = pa + 1, m.j = pb - 1, m.k = min(N - 1, pb + len - 1);
+        } else {             // move the block ending at a to right before b
+            m.j = pa, m.k = pb - 1, m.i = max(0, pa - len + 1);
+        }
+    } else {  // pb < pa: exchange [pb..j] and [j+1..pa] so a ends B and b starts A
+        m.i = pb, m.k = pa;
+        if (r.next() & 1) m.j = min(pa - 1, pb + len - 1);  // b-block of length len moves after a
+        else m.j = max(pb, pa - len);                        // a-block of length len moves before b
+    }
+    return true;
+}
+
+inline void sampleAny(FastRng& r, Move& m, const CostLS& st) {
+    if (candK > 0 && N >= 4 && r.below(100) < TGT_PCT && sampleTargeted(r, st, m)) return;
     if (N >= 3 && r.below(100) < SWAP_PCT) {
         m.isSwap = true;
         int d = min(sampleDist(r), N - 1);
@@ -776,6 +857,7 @@ vector<int> anneal(const vector<int>& start) {
     if (cur.cost > B || !fullEval(start).valid) return start;  // SA keeps Cost ≤ B: needs a valid start
     checkSA(cur, "start");
     FastRng R(0x9E3779B97F4A7C15ULL);
+    if (TGT_PCT > 0) buildCandidates((double)(QsumM + cur.Gm) * 1e-3);
 
 #ifdef LOCAL
     long long checkEvery = 0;  // SA_CHECK_EVERY=K: full state check every K iterations (stress)
@@ -788,7 +870,7 @@ vector<int> anneal(const vector<int>& start) {
     long long calValid = 0;  // valid within-budget moves seen (including Δf = 0)
     for (int t = 0; t < 40000 && (int)samp.size() < 4000; ++t) {
         Move m;
-        sampleAny(R, m);
+        sampleAny(R, m, cur);
         ll dC, dG, dE;
         if (m.isSwap) {
             dC = cur.swapDelta(m.i, m.k);
@@ -836,7 +918,7 @@ vector<int> anneal(const vector<int>& start) {
         }
         ++iters;
         Move m;
-        sampleAny(R, m);
+        sampleAny(R, m, cur);
         const ll dC = m.isSwap ? cur.swapDelta(m.i, m.k) : cur.delta(m.i, m.j, m.k);
         if (cur.cost + dC > B) {
             ++budgetRej;
