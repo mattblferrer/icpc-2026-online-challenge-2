@@ -745,7 +745,7 @@ struct Move {
 // the shared ones, so only the sampler is new.
 // ---------------------------------------------------------------------------
 #ifndef TGT_PCT_V
-#define TGT_PCT_V 0
+#define TGT_PCT_V 50
 #endif
 #ifndef TGT_K
 #define TGT_K 10

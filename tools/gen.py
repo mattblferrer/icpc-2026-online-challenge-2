@@ -14,6 +14,7 @@ import sys
 
 FAMILIES = ["random", "cost", "gain", "risk", "heavy", "mixed", "edge"]
 MAXB = 10**15
+LAST_ORDER = []
 
 
 def fmt(x):
@@ -201,6 +202,8 @@ def generate(family, n, seed):
         rng.shuffle(edges)
     iv = [make_interval(rng, n, pos[i], mode) for i in range(n)]
 
+    global LAST_ORDER
+    LAST_ORDER = order  # planted order pi* (0-based), for --answer
     c = cost_of(order, L0, O, pin, pout)
     B = c * (1000 + slack_milli) // 1000
     B = max(1, c, min(B, MAXB))
@@ -263,8 +266,12 @@ def main():
     ap.add_argument("--family", required=True, choices=FAMILIES)
     ap.add_argument("--n", type=int, default=300)
     ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--answer", metavar="FILE", help="also write the planted order pi* (1-based) to FILE")
     a = ap.parse_args()
     sys.stdout.write(generate(a.family, a.n, a.seed))
+    if a.answer:
+        with open(a.answer, "w") as f:
+            f.write(" ".join(str(x + 1) for x in LAST_ORDER) + "\n")
 
 
 if __name__ == "__main__":

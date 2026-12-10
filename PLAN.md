@@ -55,6 +55,10 @@ The state is always valid: `perm`, `pos[]`, G, E, Cost. Any move that breaks a c
 | Block exchange (primary) | O(1) | O(\|A\|+\|B\|): cross precedence + shifted intervals |
 | Swap positions p < q (secondary, required: F-10) | edges O(1); ΔCost = (pin_x − pin_y)·ΣO(mid) + (O_y − O_x)·Σpin(mid) + O_y·pin_x − O_x·pin_y, **O(1)** with prefix sums | no successor of x in (p, q], no predecessor of y in [p, q); intervals of x and y |
 
+| Candidate-edge move (50% of moves, IM-25) | same as the block exchange / swap it builds | same |
+
+Candidate-edge moves (M6a): pick a pair (a, b) from top-10 successor/predecessor lists by S − 0.002·(Q+G)·R, and build a block exchange or swap that makes b follow a. Uniform moves remain for the other 50%.
+
 Not used: 2-opt/segment reversal (see IR-2).
 
 - Use the exact Δf = ln(Q+G+ΔG) − ln(Q+G) − ΔCost/B − 0.002·ΔE. Never optimize a simplified proxy (IM-1).
@@ -110,7 +114,7 @@ Actual tokens and cost per milestone are logged in [COST.md](COST.md).
 | 5a | [x] | Add the secondary position-swap move to SA (its cost Δ and validity already exist in `CostLS`, M2); tune the block-length distribution | Opus / medium | One more O(dist) move. The delta logic is simpler than block exchange, but must still match `fullEval`. |
 | 5b | [x] | Tune T₀, the cooling schedule and the move mix against the bench | Sonnet / medium | Mechanical parameter sweeps, logged in DECISIONS.md. |
 | 6 | [ ] | Restarts and per-family tuning, if the bench shows gaps. Headroom check first (E-19): 10× time gives only +0.66%, so restarts are out and new moves are the lever. | Opus / xhigh | Open-ended ideation driven by the bench data. |
-| 6a | [ ] | Candidate-edge moves (top-K successor/predecessor lists) in SA: sweep share/K/swap fraction, holdout, promote (E-20) | Opus / xhigh (main session, mid-ideation) | Sampler only; deltas/validity are the shared ones, but needs a `SA_CHECK_EVERY=1` stress run. |
+| 6a | [x] | Candidate-edge moves (top-K successor/predecessor lists) in SA: sweep share/K/swap fraction, holdout, promote (E-20) | Opus / xhigh (main session, mid-ideation) | Sampler only; deltas/validity are the shared ones, but needs a `SA_CHECK_EVERY=1` stress run. |
 | 6b | [ ] | Tight-budget instances (CF tests scoring 25–32, F-14): soft budget penalty or other ideas, behind macros | Opus / xhigh | Changes how the budget constraint is handled in SA (IM-2): ask the user before promoting. |
 | 7 | [ ] | **Micro-optimization pass:** check whether per-line / per-function optimizations raise SA iterations/s enough to matter: `vector` → C-style / `static` arrays, S and R interleaved in one array (one cache line per edge lookup), cheaper RNG/`exp` in the Metropolis test, avoiding the `best = cur.perm` copy on every new best, hoisting bounds and `N` into locals, `int` vs `ll` prefix sums. Add a deterministic fixed-iteration mode (`-DFIXED_ITERS`) so a refactor can be checked for byte-identical output, measure it/s per change, and keep only changes that pay. | Opus / high (`solver-dev`) | Touches the hot loop in `main.cpp`: output must stay identical. The it/s gain only turns into points where E-19 shows headroom (random, edge). |
 | — | — | Doc upkeep: DECISIONS.md rows, ticking boxes, lint fixes | Haiku / low | Mechanical edits. |
