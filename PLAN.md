@@ -136,7 +136,7 @@ Record results and anything tried in DECISIONS.md as you go, including ideas tha
 
 ### Where to start (as of 2026-12-10, after M10b and its CF probe)
 
-- **Current best:** `main.cpp` = M10b (M9e + end-game polish, IM-40; = `bin/submit_m10b.cpp`, frozen as `bin/main_best.exe`; uncommitted on top of `ed4c319`). CF preliminary **889.961** (E-58, `RESULTS.md`), the same as M8a / M9e within noise. A single submission can't resolve changes below ≈ 1–2 points (F-22). Fixed-iteration reference at 64M, 4 seeds, 108 tests (tune, holdout, large, free, atsp): 4584.077 (E-57: 4581.875 + 2.202).
+- **Current best:** `main.cpp` = M10b (M9e + end-game polish, IM-40; `47d7ca2` = `bin/submit_m10b.cpp`, frozen as `bin/main_best.exe`). CF preliminary **889.961** (E-58, `RESULTS.md`), the same as M8a / M9e within noise. A single submission can't resolve changes below ≈ 1–2 points (F-22). Fixed-iteration reference at 64M, 4 seeds, 108 tests (tune, holdout, large, free, atsp): 4584.077 (E-57: 4581.875 + 2.202).
 - **What is known:**
   - On every local family the SA is converged in practice. Its end states are window-optimal (F-17) and local optima for two-candidate segment exchange (E-54). Restarts reach the same attractor (E-42). The RNG is not the problem (E-52).
   - The only measured headroom is the cost-flat, unconstrained regime (F-23): +0.7–1.7% from a polish, a cooler end or an assignment start (E-53 to E-55). `tests/free` now covers it (IM-39), and the polish takes the measured part (IM-40). The CF set shows no sign of it (F-25).
