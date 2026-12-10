@@ -53,7 +53,7 @@ def main():
     ap.add_argument("variants", nargs="+", help='NAME="FLAGS"; the first is the reference')
     ap.add_argument("--iters", type=int, default=64000000)
     ap.add_argument("--seeds", type=int, default=1)
-    ap.add_argument("--set", default="tune", choices=["tune", "holdout", "plant", "plantr", "both", "none"])
+    ap.add_argument("--set", default="tune", choices=["tune", "holdout", "plant", "plantr", "cw", "both", "none"])
     ap.add_argument("--jobs", type=int, default=22)
     ap.add_argument("--src", default=os.path.join(ROOT, "main.cpp"))
     ap.add_argument("--files", nargs="*", help="explicit instances or globs (added to --set unless --set none)")
