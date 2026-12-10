@@ -11,8 +11,8 @@ Output one valid permutation of N ≤ 500 agents that maximizes a score in [0, 1
 
 - `main.cpp`: the submitted solution. Single file, C++17/20, no non-standard libraries.
 - `files/local_scorer.cpp`: official scorer. **Never modify.**
-- `files/statement.md`, `files/samples/`: problem statement and the two samples (`.in` / `.ans`).
-- `tools/`: instance generator and `bench.py` (Python 3).
+- `files/statement.md`, `files/samples/`: problem statement and the two samples (`.in` / `.ans`). `files/announcement.md`: the contest announcement (dates, prizes, AI allowed; F-28).
+- `tools/`: instance generator and `bench.py` (Python 3). `tools/r3/`: research-round-3 generators, including `plant.py`, which builds constraints around a known good order so the SA can be measured against a reference (IM-41, F-27).
 - `scripts/`: workflow scripts. `cost.py` reports token usage and cost from Claude Code transcripts (see COST.md).
 - `RESULTS.md`: every Codeforces submission in one place (totals, per-test points and CPU times, one column per run), pasted by the user (F-14, IM-37).
 - `tests/`, `bin/`: generated inputs and binaries. Git-ignored.

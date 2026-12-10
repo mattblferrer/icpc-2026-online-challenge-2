@@ -100,6 +100,83 @@ Swap adjacent blocks A = π[i..j] and B = π[j+1..k]:
 
 **Bottom line.** On constrained instances like our local families the SA looks converged, both to its own neighborhoods and to the stronger ones tried here. The only measurable headroom is in the cost-flat, unconstrained regime, which the CF preliminary set may or may not contain. M10 targets that regime with changes that cost nothing elsewhere (10b), or that can be gated per instance (10c, 10d). A CF submission of 10b can then show whether the regime is there (PLAN 10f).
 
+*Round 3 (§6) shows that this bottom line rested on comparisons of the SA with itself.*
+
+## 6. Round 3 (2026-12-10, after M10b): why are we 2.4% behind?
+
+**Question.** M10 changed nothing on CF (889.961, E-58). Is the remaining gap real, and where is it?
+
+### 6.1 The gap is real and shared (F-26)
+
+- A web search found a snapshot of the CF standings on the CLIST mirror: 912.23, 911.61 and 911.46 at the top, and 907.56 in 19th place. We are at 889.96.
+- At least 19 contestants sit in a band 0.5% wide, 2.0–2.5% above us. That is not noise (the SD of a total is ≈ 0.7, F-22), so they share an advantage we lack.
+- The contest runs until 2026-12-22 10:59 UTC.
+- I found no public discussion of the problem.
+- One GitHub repository from another participant appears to contain the statement. **I deliberately did not open it**: reading another contestant's material during an individual contest is off limits.
+- The automated fetch of the CF announcement was blocked, so the user pasted it afterwards (`files/announcement.md`, F-28). It confirms the dates and that AI tools are allowed, and gives prizes to the top 50. It has no generator details and states no submission limit.
+
+### 6.2 Hypotheses that failed
+
+| Hypothesis | Test | Result |
+| --- | --- | --- |
+| CF matrices are (near-)symmetric, so 2-opt matters | E-59: reversal moves started from our output, on symmetric, geometric and near-symmetric instances | +0.48% only when exactly symmetric and cost-flat; otherwise 0 (IR-13) |
+| The start order traps the SA in a worse basin | E-60: SA from the planted π\* vs our start, 20 tight/large tests | Same level from both starts |
+| Wide cost scales make T0 (and so the end temperature) too hot for the edge terms | E-61: `gen_cs.py`, T_end/T0 1e-2 to 1e-3 | Cooler is worse (−1.2 to −2.3 on 10 tests) |
+| Dense precedence with wide intervals is a regime we never tested | E-62: `gen_dag.py` | CF-like scores (18–31) but converged by self-reference: spread ≤ 0.6%, 10× time +0.3% |
+
+### 6.3 The finding: planted references expose 1–9% gaps under constraints (F-27)
+
+Every convergence test so far compared the SA with itself: more time, restarts, other starts, window DP, and a polish over its own candidate lists. A basin the SA never reaches is invisible to all of them. The only outside reference we had was E-53 on unconstrained instances, where assignment + patching beat the SA by 1–1.7% and more time did not close the gap.
+
+**Test (E-63).** Take a near-optimal order P (assignment + patching on random S/R), and add constraints that P satisfies (`tools/r3/plant.py`). P is then a valid order of known quality.
+
+| Constraints around P (cost-flat, N = 500, 2 instances × 2 seeds) | SA vs P |
+| --- | --- |
+| none | −1.0 / −1.3% |
+| sparse precedence only (M = N/2, local) | −3.8 / −4.1% |
+| 5% of agents with narrow intervals (width ≤ 6), nothing else | −6.3 / −7.5% |
+| 10% narrow (light intervals), nothing else | −7.9 / −8.2% |
+| 25% narrow, nothing else | −7.9 / −8.7% |
+| light (precedence + 10% narrow) | −8.7 / −8.7% |
+| medium (M = N, intervals ±N/6) | −0.7 to −1.8% |
+| mixed (M = 2N, 15% exact, 15% ±3) | 0 to −0.5% |
+| dense (M = 5000) | 0 (the order is forced) |
+
+What the results show:
+
+- The SA started from P stays at P, so the planted solution is a stable optimum that the SA's own run never finds.
+- Its output shares only ≈ 100 of 499 edges with P.
+- Its free agents sit in the wrong compartments between narrow-interval agents.
+- **Planted π\* with a moderately strong path (E-65).** S on the path is ~ U(80, 100) among uniform noise, with the mixed constraint pattern of our mixed and edge families. The SA lands 2.2% below π\*, on both seeds.
+- **Pins around a random order (E-64).** 5% narrow agents cost the SA 5% against its own unconstrained result, and 25% cost 10%. It scores the same whether or not the pins fit a near-optimal path. The true optimum there is unknown: quick scratch references were too weak to decide (E-66).
+
+**Mechanism (hypothesis, PLAN 11b).**
+
+- An agent with a narrow interval can't shift, so no block exchange can carry other agents across it (F-10). Only the position swap can, and it moves agents 1-for-1 between compartments.
+- Sparse precedence similarly makes most targeted block moves invalid.
+- So the SA's distribution of agents among compartments is fixed early, and the later search can only polish it.
+- A typical contest SA with soft (penalized) constraints would not have this wall. That is a plausible reason why many contestants are ahead, **if** the CF tests carry narrow intervals or precedence, which most generator designs would include ("every agent has an allowed interval").
+
+### 6.4 Literature notes
+
+- **Partition crossover for the ATSP (GAPX; Tinós, Whitley, Ochoa, GECCO 2014).** It recombines two local optima into the best of 2^k offspring in O(N), and it tunnels between optima. It would need a constraint- and cost-aware version, so it is parked until 11b says whether the problem is reachability (11c, 11d) or recombination.
+- **EAX GA for the ATSP (Nagata & Soler 2012).** The strongest known ATSP heuristic, but too heavy for 5 s with our constraints.
+
+### 6.5 Ideas and verdicts
+
+| Idea | Evidence | Verdict |
+| --- | --- | --- |
+| Planted-reference bench `tests/plant` | F-27: the only local measure that sees the gap | **Do first** (PLAN 11a) |
+| Moves that pass pinned agents (hard constraints kept) | E-63/E-64: narrow intervals cost most; F-10 | **Plausible** (11c) |
+| Soft intervals and precedence (penalty) | Common in contest SAs; would remove the wall | **Plausible; approved by the user** (11d, U-13, changes IM-2) |
+| Constraint-aware assignment start | SA from P stays at P (E-63); 10d's AP start was invalid on constrained tests | **Plausible** (11e) |
+| Ask for CF checker comments (cost / gain / risk per test) | Would show which CF tests are budget-, risk- or gain-limited | Done: CF shows points only (F-29) |
+| 2-opt reversal | E-59 | Rejected (IR-13) |
+| Cooler end with wide cost scales | E-61 | Rejected (IR-10) |
+| Partition crossover (GAPX) | Literature only | Parked |
+
+**Bottom line.** The SA is not near-optimal under constraints. It only looked converged because every check compared it with itself. With a planted reference it falls 4–9% short when a few agents have narrow intervals or there is sparse precedence. That is the most likely place for the 2.4% the top cluster has over us. M11 builds the reference bench first, then tests moves that pass pinned agents, soft constraints and a constraint-aware start against it.
+
 ## Sources
 
 - [ICPC Challenge (Challenge 1) announcement](https://codeforces.com/blog/entry/155646)
@@ -123,3 +200,8 @@ Swap adjacent blocks A = π[i..j] and B = π[j+1..k]:
 - [Lam-like annealing schedule (lecture code)](https://www.cs.put.poznan.pl/mkomosinski/lectures/optimization/extras/LamLikeAnnealing.cpp)
 - [Variable annealing length and parallelism in SA (modified Lam discussion, arXiv 1709.02877)](https://arxiv.org/abs/1709.02877)
 - [Psyho's tips for programming contests](https://adamstelmaszczyk.github.io/2023/09/06/psyhos-tips-for-programming-contests.html)
+- Round 3: [CLIST mirror of the CF standings](https://clist.by/standings/icpc-2026-online-challenge-2-powered-by-huawei-72543238/) (search snapshot only)
+- Round 3: [CF announcement of the 2026 ICPC Online Challenge 2](https://codeforces.com/blog/entry/159049) (dates from the search snippet; the page itself was not fetched)
+- Round 3: [Tinós, Whitley, Ochoa: Generalized asymmetric partition crossover (GAPX), GECCO 2014](https://www.cs.stir.ac.uk/~goc/papers/AsymGPXGECCO2014.pdf)
+- Round 3: [Veerapen et al.: tunnelling crossover networks for the ATSP](https://www.cs.stir.ac.uk/~goc/papers/tunnelling-crossover-networks.pdf)
+- Round 3: [Nagata & Soler: EAX GA for the asymmetric TSP](https://riunet.upv.es/bitstream/10251/36442/7/Nagata_definitiva.pdf)
