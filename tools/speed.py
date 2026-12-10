@@ -53,8 +53,13 @@ def main():
     for f in files:
         ref_t = ref_out = None
         row = "%-22s" % os.path.basename(f)[:22]
+        # reps round-robin over the binaries, so slow load drift hits all of them alike
+        runs = [[] for _ in bins]
+        for _ in range(a.reps):
+            for bi, b in enumerate(bins):
+                runs[bi].append(run(b, f))
         for bi, b in enumerate(bins):
-            t, out = min((run(b, f) for _ in range(a.reps)), key=lambda x: x[0])
+            t, out = min(runs[bi], key=lambda x: x[0])
             tot[bi] += t
             if bi == 0:
                 ref_t, ref_out = t, out

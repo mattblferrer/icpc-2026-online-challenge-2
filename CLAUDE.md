@@ -14,7 +14,7 @@ Output one valid permutation of N ≤ 500 agents that maximizes a score in [0, 1
 - `files/statement.md`, `files/samples/`: problem statement and the two samples (`.in` / `.ans`).
 - `tools/`: instance generator and `bench.py` (Python 3).
 - `scripts/`: workflow scripts. `cost.py` reports token usage and cost from Claude Code transcripts (see COST.md).
-- `cf_results/`: per-test Codeforces points of each submission (`<milestone>_<commit>.txt`), pasted by the user (F-14).
+- `RESULTS.md`: every Codeforces submission in one place (totals, per-test points and CPU times, one column per run), pasted by the user (F-14, IM-37).
 - `tests/`, `bin/`: generated inputs and binaries. Git-ignored.
 
 ## Commands
@@ -24,7 +24,7 @@ g++ -O2 -std=c++17 files/local_scorer.cpp -o bin/local_scorer
 g++ -O2 -std=c++17 main.cpp -o bin/main
 bin/main < tests/X.in > tests/X.out && bin/local_scorer tests/X.in tests/X.out
 bin/main tests/X.out < tests/X.in   # fullEval of a given order, printed to stderr (IM-14)
-python tools/make_tests.py                 # (re)generate tests/tune and tests/holdout (deterministic)
+python tools/make_tests.py                 # (re)generate tests/tune and tests/holdout (deterministic); --set large -> tests/large (15 x N=500, IM-33)
 python tools/gen.py --family mixed --n 300 --seed 7 > tests/X.in
 python tools/bench.py                       # bin/main.exe on tests/tune (--set holdout, or explicit files)
 python tools/bench.py --ab bin/main_best.exe --pin 0,2,4,6   # timed A/B, pinned to the 4 fast Zen 5 cores (F-18)

@@ -354,20 +354,27 @@ vector<int> greedyConstruct() {
 struct CostLS {
     vector<int> perm, pos;
     vector<ll> PO, PP;  // PO[p] = Σ O over positions < p; PP likewise for pin
+    // Interval slack by position (M9a): perm[p] may move at most slR[p] positions right and
+    // slL[p] left, so valid() scans contiguous arrays instead of gathering hi/lo via perm.
+    vector<int> slR, slL;
     ll cost = 0;
 
     void init(const vector<int>& p) {
         perm = p;
         pos.assign(N, 0);
         PO.assign(N + 1, 0), PP.assign(N + 1, 0);
+        slR.assign(N, 0), slL.assign(N, 0);
         refresh(0, N - 1);
         cost = costOf(perm);
     }
     void refresh(int from, int to) {
         for (int p = from; p <= to; ++p) {
-            pos[perm[p]] = p;
-            PO[p + 1] = PO[p] + O[perm[p]];
-            PP[p + 1] = PP[p] + pin[perm[p]];
+            const int a = perm[p];
+            pos[a] = p;
+            PO[p + 1] = PO[p] + O[a];
+            PP[p + 1] = PP[p] + pin[a];
+            slR[p] = hi[a] - 1 - p;
+            slL[p] = p - (lo[a] - 1);
         }
     }
     ll delta(int i, int j, int k) const {
@@ -378,9 +385,9 @@ struct CostLS {
     bool valid(int i, int j, int k) const {
         int lenA = j - i + 1, lenB = k - j;
         for (int p = i; p <= j; ++p)
-            if (p + lenB > hi[perm[p]] - 1) return false;
+            if (slR[p] < lenB) return false;
         for (int p = j + 1; p <= k; ++p)
-            if (p - lenA < lo[perm[p]] - 1) return false;
+            if (slL[p] < lenA) return false;
         if (lenA <= lenB) {
             for (int p = i; p <= j; ++p)
                 for (int s : succs[perm[p]])
@@ -523,7 +530,9 @@ void checkState(const CostLS& s, const char* where) {
     Eval e = fullEval(s.perm);
     bool okStruct = e.valid || string(e.reason) == "token-cost budget exceeded";
     bool okPos = true;
-    for (int p = 0; p < N; ++p) okPos &= s.pos[s.perm[p]] == p && s.PO[p + 1] == s.PO[p] + O[s.perm[p]];
+    for (int p = 0; p < N; ++p)
+        okPos &= s.pos[s.perm[p]] == p && s.PO[p + 1] == s.PO[p] + O[s.perm[p]] &&
+                 s.slR[p] == hi[s.perm[p]] - 1 - p && s.slL[p] == p - (lo[s.perm[p]] - 1);
     if (!okStruct || !okPos || e.cost != s.cost)
         cerr << "STATE CHECK FAILED at " << where << ": " << e.reason << " cost " << s.cost << " vs " << e.cost
              << (okPos ? "" : " pos/prefix mismatch") << "\n";
@@ -704,8 +713,6 @@ struct FastRng {  // xorshift64*: much cheaper than mt19937_64 in the SA inner l
         s ^= s >> 12, s ^= s << 25, s ^= s >> 27;
         return s * 2685821657736338717ULL;
     }
-    inline uint32_t below(uint32_t n) { return (uint32_t)(((next() >> 32) * (uint64_t)n) >> 32); }
-    inline double unit() { return (double)(next() >> 11) * (1.0 / 9007199254740992.0); }
 };
 
 #ifndef SWAP_PCT_V
@@ -740,39 +747,39 @@ struct FastRng {  // xorshift64*: much cheaper than mt19937_64 in the SA inner l
 #endif
 const uint32_t SWAP_PCT = SWAP_PCT_V;  // % of SA moves that are position swaps (E-8)
 
-// Block length: 1 (15%), 2..4 (20%), 5..12 (30%), 13..LMAX (35%); mix tuned in E-13/E-16.
-inline int sampleLen(FastRng& r) {
-    uint32_t x = r.below(100);
-    if (x < L1) return 1;
-    if (x < L2) return 2 + (int)r.below(3);   // 2..4
-    if (x < L3) return 5 + (int)r.below(8);   // 5..12
-    return 13 + (int)r.below(LMAX - 12);      // 13..LMAX
+// The SA sampler carves each 64-bit draw into 16-bit fields (M9a: one or two FastRng::next()
+// calls per iteration instead of up to eight). fld(w, f) is field f (bits 16f..16f+15);
+// scale16(u, n) maps a field to [0, n) with relative bias ≤ n/65536 (≤ 0.8% for n ≤ 500);
+// pct16(p) is the threshold with P(u < pct16(p)) = p% (±1/65536).
+inline uint32_t fld(uint64_t w, int f) { return (uint32_t)(w >> (16 * f)) & 0xFFFFu; }
+inline int scale16(uint32_t u, uint32_t n) { return (int)((u * n) >> 16); }
+constexpr uint32_t pct16(uint32_t p) { return (p << 16) / 100; }
+
+// Block length from fields u (tier) and v (offset): 1 (15%), 2..4 (20%), 5..12 (30%),
+// 13..LMAX (35%); mix tuned in E-13/E-16.
+inline int lenOf(uint32_t u, uint32_t v) {
+    if (u < pct16(L1)) return 1;
+    if (u < pct16(L2)) return 2 + scale16(v, 3);   // 2..4
+    if (u < pct16(L3)) return 5 + scale16(v, 8);   // 5..12
+    return 13 + scale16(v, LMAX - 12);             // 13..LMAX
 }
 
-// Samples a block exchange (i, j, k) with lenA + lenB ≤ N. Requires N ≥ 2.
-inline void sampleMove(FastRng& r, int& i, int& j, int& k) {
-    int lenA = min(sampleLen(r), N - 1);
-    int lenB = min(sampleLen(r), N - lenA);
-    i = (int)r.below((uint32_t)(N - lenA - lenB + 1));
-    j = i + lenA - 1;
-    k = j + lenB;
-}
-
-// Swap distance d = q − p ≥ 2: short-biased (apply costs O(d)), occasionally long so
-// agents can cross long pinned stretches (F-10).
-inline int sampleDist(FastRng& r) {
-    uint32_t x = r.below(100);
-    if (x < D1) return 2 + (int)r.below(3);    // 2..4
-    if (x < D2) return 5 + (int)r.below(12);   // 5..16
-    if (x < D3) return 17 + (int)r.below(48);  // 17..64
-    return 65 + (int)r.below(436);             // 65..500
+// Swap distance d = q − p ≥ 2 from fields u (tier) and v (offset): short-biased (apply
+// costs O(d)), occasionally long so agents can cross long pinned stretches (F-10).
+inline int distOf(uint32_t u, uint32_t v) {
+    if (u < pct16(D1)) return 2 + scale16(v, 3);    // 2..4
+    if (u < pct16(D2)) return 5 + scale16(v, 12);   // 5..16
+    if (u < pct16(D3)) return 17 + scale16(v, 48);  // 17..64
+    return 65 + scale16(v, 436);                    // 65..500
 }
 
 // One SA move: a block exchange (i, j, k), or a position swap (p, q) = (i, k) with
-// k − i ≥ 2 when isSwap. Requires N ≥ 2 (swaps only when N ≥ 3).
+// k − i ≥ 2 when isSwap. Requires N ≥ 2 (swaps only when N ≥ 3). ru is a uniform 32-bit
+// number drawn with the move, for the Metropolis test.
 struct Move {
     bool isSwap;
     int i, j, k;
+    uint32_t ru;
 };
 // ---------------------------------------------------------------------------
 // Candidate-edge moves (M6): build a block exchange or swap that creates a chosen edge
@@ -819,49 +826,80 @@ void buildCandidates(double qgReal) {
 
 // Samples a move that makes b directly follow a, for (a, b) from the candidate lists.
 // Returns false if the pair is already adjacent or no index triple fits.
-inline bool sampleTargeted(FastRng& r, const CostLS& st, Move& m) {
+// Random bits: fields 1-3 of w (field 0 chose this move type), then a second draw w2.
+// Field 3 of w: bit 15 = successor or predecessor list, bit 14 = the side chosen below,
+// bits 0..13 = swap or block decision.
+inline bool sampleTargeted(FastRng& r, uint64_t w, const CostLS& st, Move& m) {
     int a, b;
-    const int x = (int)r.below((uint32_t)N), t = (int)r.below((uint32_t)candK);
-    if (r.next() & 1) a = x, b = candSucc[(size_t)x * candK + t];
+    const int x = scale16(fld(w, 1), (uint32_t)N), t = scale16(fld(w, 2), (uint32_t)candK);
+    const uint32_t g = fld(w, 3);
+    if (g & 0x8000u) a = x, b = candSucc[(size_t)x * candK + t];
     else b = x, a = candPred[(size_t)x * candK + t];
     const int pa = st.pos[a], pb = st.pos[b];
     if (pb == pa + 1) return false;
-    if (r.below(100) < TGT_SWAP) {  // swap: put b at pa+1, or a at pb−1
+    const bool side = g & 0x4000u;
+    if ((g & 0x3FFFu) < (TGT_SWAP << 14) / 100) {  // swap: put b at pa+1, or a at pb−1
         int p, q;
-        if (r.next() & 1) p = pa + 1, q = pb;
+        if (side) p = pa + 1, q = pb;
         else p = pb - 1, q = pa;
         if (p > q) swap(p, q);
         if (p < 0 || q >= N || q - p < 2) return false;
         m.isSwap = true, m.i = p, m.k = q;
+        m.ru = (uint32_t)(r.next() >> 32);
         return true;
     }
     m.isSwap = false;
-    const int len = sampleLen(r);
+    const uint64_t w2 = r.next();
+    m.ru = (uint32_t)(w2 >> 32);
+    const int len = lenOf(fld(w2, 0), fld(w2, 1));
     if (pb > pa + 1) {
-        if (r.next() & 1) {  // move the block starting at b to right after a
+        if (side) {  // move the block starting at b to right after a
             m.i = pa + 1, m.j = pb - 1, m.k = min(N - 1, pb + len - 1);
-        } else {             // move the block ending at a to right before b
+        } else {     // move the block ending at a to right before b
             m.j = pa, m.k = pb - 1, m.i = max(0, pa - len + 1);
         }
     } else {  // pb < pa: exchange [pb..j] and [j+1..pa] so a ends B and b starts A
         m.i = pb, m.k = pa;
-        if (r.next() & 1) m.j = min(pa - 1, pb + len - 1);  // b-block of length len moves after a
-        else m.j = max(pb, pa - len);                        // a-block of length len moves before b
+        if (side) m.j = min(pa - 1, pb + len - 1);  // b-block of length len moves after a
+        else m.j = max(pb, pa - len);                // a-block of length len moves before b
     }
     return true;
 }
 
+// Move-type thresholds on field 0 of the first draw (set by setMoveMix): u < thTgt is a
+// candidate-edge move, u < thSwap a uniform swap, else a uniform block exchange. After a
+// failed candidate move, a fresh draw picks a swap if u < thSwapFb.
+uint32_t thTgt = 0, thSwap = 0, thSwapFb = 0;
+void setMoveMix() {
+    thTgt = (candK > 0 && N >= 4) ? pct16(TGT_PCT) : 0;
+    thSwapFb = N >= 3 ? pct16(SWAP_PCT) : 0;
+    thSwap = thTgt + (uint32_t)(((uint64_t)(65536 - thTgt) * thSwapFb) >> 16);
+}
+
 inline void sampleAny(FastRng& r, Move& m, const CostLS& st) {
-    if (candK > 0 && N >= 4 && r.below(100) < TGT_PCT && sampleTargeted(r, st, m)) return;
-    if (N >= 3 && r.below(100) < SWAP_PCT) {
-        m.isSwap = true;
-        int d = min(sampleDist(r), N - 1);
-        m.i = (int)r.below((uint32_t)(N - d));
+    uint64_t w = r.next();
+    bool isSwap;
+    if (fld(w, 0) < thTgt) {
+        if (sampleTargeted(r, w, st, m)) return;
+        w = r.next();
+        isSwap = fld(w, 0) < thSwapFb;
+    } else {
+        isSwap = fld(w, 0) < thSwap;
+    }
+    const uint64_t w2 = r.next();
+    m.ru = (uint32_t)(w2 >> 32);
+    m.isSwap = isSwap;
+    if (isSwap) {
+        const int d = min(distOf(fld(w, 1), fld(w, 2)), N - 1);
+        m.i = scale16(fld(w, 3), (uint32_t)(N - d));
         m.k = m.i + d;
         return;
     }
-    m.isSwap = false;
-    sampleMove(r, m.i, m.j, m.k);
+    const int lenA = min(lenOf(fld(w, 1), fld(w, 2)), N - 1);
+    const int lenB = min(lenOf(fld(w, 3), fld(w2, 0)), N - lenA);
+    m.i = scale16(fld(w2, 1), (uint32_t)(N - lenA - lenB + 1));
+    m.j = m.i + lenA - 1;
+    m.k = m.j + lenB;
 }
 
 #ifdef LOCAL
@@ -872,7 +910,8 @@ void checkSA(const SAState& s, const char* where) {
     bool okPos = (int)s.perm.size() == N && s.PO[0] == 0 && s.PP[0] == 0;
     for (int p = 0; p < N && okPos; ++p)
         okPos &= s.pos[s.perm[p]] == p && s.PO[p + 1] == s.PO[p] + O[s.perm[p]] &&
-                 s.PP[p + 1] == s.PP[p] + pin[s.perm[p]];
+                 s.PP[p + 1] == s.PP[p] + pin[s.perm[p]] && s.slR[p] == hi[s.perm[p]] - 1 - p &&
+                 s.slL[p] == p - (lo[s.perm[p]] - 1);
     bool okEval = e.valid && e.cost == s.cost && e.Gm == s.Gm && e.Em == s.Em;
     if (!okPos || !okEval) {
         ++saCheckFailures;
@@ -884,6 +923,49 @@ void checkSA(const SAState& s, const char* where) {
 #else
 inline void checkSA(const SAState&, const char*) {}
 #endif
+
+// Restart on stagnation (M9c): when the current run's best f has not improved for RS_STAG
+// of the whole run and more than RS_MINLEFT of it is left, start a new run (mode 0: from
+// the SA start order; mode 1: from the best order after RS_KICK random valid within-budget
+// moves) with its own geometric schedule T0·RS_T → T_END over the remaining time. The
+// global best is kept. Time-limited instances keep improving, so they never restart.
+#ifndef RS_STAG
+#define RS_STAG 0.25  // 0 = off (M9c, E-47)
+#endif
+#ifndef RS_MINLEFT
+#define RS_MINLEFT 0.2
+#endif
+#ifndef RS_MODE
+#define RS_MODE 1
+#endif
+#ifndef RS_KICK
+#define RS_KICK 200
+#endif
+#ifndef RS_T
+#define RS_T 1.0
+#endif
+
+// Applies up to `moves` random valid, within-budget moves regardless of Δf (restart kick).
+void randomWalk(SAState& s, FastRng& r, int moves) {
+    for (int m = 0, tries = 0; m < moves && tries < 200 * moves; ++tries) {
+        Move mv;
+        sampleAny(r, mv, s);
+        ll dC, dG, dE;
+        if (mv.isSwap) {
+            dC = s.swapDelta(mv.i, mv.k);
+            if (s.cost + dC > B || !s.swapValid(mv.i, mv.k)) continue;
+            s.swapDeltaGE(mv.i, mv.k, dG, dE);
+            s.applySwap(mv.i, mv.k, dC);
+        } else {
+            dC = s.delta(mv.i, mv.j, mv.k);
+            if (s.cost + dC > B || !s.valid(mv.i, mv.j, mv.k)) continue;
+            s.deltaGE(mv.i, mv.j, mv.k, dG, dE);
+            s.apply(mv.i, mv.j, mv.k, dC);
+        }
+        s.Gm += dG, s.Em += dE;
+        ++m;
+    }
+}
 
 // Anneals from a valid start until TIME_LIMIT. Returns the best-f order seen (the start
 // itself if SA cannot run). The caller re-checks the result with fullEval.
@@ -898,6 +980,7 @@ vector<int> anneal(const vector<int>& start) {
 #endif
     FastRng R(SA_SEED);  // -DSA_SEED=... for seed-averaged screening (tools/sweep.py)
     if (TGT_PCT > 0) buildCandidates((double)(QsumM + cur.Gm) * 1e-3);
+    setMoveMix();
 
 #ifdef LOCAL
     long long checkEvery = 0;  // SA_CHECK_EVERY=K: full state check every K iterations (stress)
@@ -949,17 +1032,28 @@ vector<int> anneal(const vector<int>& start) {
 #endif
     const long long RESYNC = 1 << 20;  // accepted moves between full recomputations
     long long nextResync = RESYNC;
+    double frac = 0, runStart = 0, runBestF = curF, lastImp = 0, Trun0 = T0;
+    [[maybe_unused]] int restarts = 0;
     while (true) {
         if ((iters & 255) == 0) {
 #ifdef FIXED_ITERS  // deterministic mode (M7): fixed iteration budget, output independent of speed
             if (iters >= (long long)FIXED_ITERS) break;
-            double frac = (double)iters / (double)FIXED_ITERS;
+            frac = (double)iters / (double)FIXED_ITERS;
 #else
             double now = elapsed();
             if (now >= TIME_LIMIT) break;
-            double frac = (now - tStart) / span;
+            frac = (now - tStart) / span;
 #endif
-            T = T0 * pow(T_END / T0, frac);
+            if (RS_STAG > 0 && frac - lastImp > RS_STAG && 1 - frac > RS_MINLEFT) {  // M9c restart
+                if (RS_MODE == 0) cur.initSA(start);
+                else cur.initSA(best), randomWalk(cur, R, RS_KICK);
+                checkSA(cur, "restart");
+                curF = fOf(cur.Gm, cur.Em, cur.cost);
+                if (curF > bestF) bestF = curF, best = cur.perm, ++improvedBest;
+                runBestF = curF, runStart = lastImp = frac, Trun0 = T0 * RS_T;
+                ++restarts;
+            }
+            T = Trun0 * pow(T_END / Trun0, (frac - runStart) / (1 - runStart));
         }
         ++iters;
         Move m;
@@ -976,9 +1070,9 @@ vector<int> anneal(const vector<int>& start) {
         if (df < 0) {
             if (df < -30 * T) continue;
 #ifndef EXACTMATH
-            if (R.unit() >= fastExpNeg(-df / T)) continue;
+            if ((double)m.ru * 0x1p-32 >= fastExpNeg(-df / T)) continue;
 #else
-            if (R.unit() >= exp(df / T)) continue;
+            if ((double)m.ru * 0x1p-32 >= exp(df / T)) continue;
 #endif
         }
         if (m.isSwap ? !cur.swapValid(m.i, m.k) : !cur.valid(m.i, m.j, m.k)) {
@@ -996,6 +1090,7 @@ vector<int> anneal(const vector<int>& start) {
         if (m.isSwap) ++swapAccepted;
 #endif
         curF = fOf(cur.Gm, cur.Em, cur.cost);
+        if (curF > runBestF) runBestF = curF, lastImp = frac;
         if (curF > bestF) {
             bestF = curF;
             best = cur.perm;
@@ -1026,7 +1121,7 @@ vector<int> anneal(const vector<int>& start) {
              << swapAccepted << " validRej " << swapValidRej << " | calValid " << calValid << "\n"
              << "SA: start f " << startF << " best f " << bestF << " final f "
              << curF << " time " << tStart << " -> " << elapsed() << " (" << iters / max(1e-9, elapsed() - tStart)
-             << " it/s)  checkFailures " << saCheckFailures << "\n";
+             << " it/s)  checkFailures " << saCheckFailures << "  restarts " << restarts << "\n";
     }
 #endif
     return best;

@@ -49,9 +49,16 @@ def main():
     ap.add_argument("--jobs", type=int, default=22)
     ap.add_argument("--src", default=os.path.join(ROOT, "main.cpp"))
     ap.add_argument("--files", nargs="*", help="explicit instances or globs (added to --set unless --set none)")
+    ap.add_argument("--cpus", help="pin this script and its children (builds, runs) to logical CPUs, "
+                    "e.g. 8-23 (the Zen 5c cores) to leave 0-7 free for timing (F-18)")
     a = ap.parse_args()
     if a.iters % 256:
         sys.exit("--iters must be a multiple of 256")
+    if a.cpus:  # Windows children inherit the parent's affinity
+        import psutil
+        cpus = [c for part in a.cpus.split(",") for c in
+                (range(int(part.split("-")[0]), int(part.split("-")[1]) + 1) if "-" in part else [int(part)])]
+        psutil.Process().cpu_affinity(cpus)
     bench.TIMEOUT = 600.0
     var = []
     for v in a.variants:
