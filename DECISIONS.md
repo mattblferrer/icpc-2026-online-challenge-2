@@ -19,6 +19,7 @@ How to add an entry: add a row to the right section's table. Each section has it
 | U-8 | 2026-12-10 | Cost log lives in COST.md | The cost log, including actual cost per milestone, moved from PLAN.md into its own COST.md, so PLAN.md holds only planning. PLAN.md §7 keeps the model/effort *estimates*. |
 | U-9 | 2026-12-10 | Route work to project subagents by model/effort | Claude Code can't switch the main session's model by itself, so `.claude/agents/` defines `doc-keeper` (Haiku / low), `bench-runner` (Sonnet / medium) and `solver-dev` (Opus / high), matching the CLAUDE.md rubric. Self-contained tasks are delegated to the matching agent; discussion, ideation and small mid-discussion edits stay in the main session. Delegation rules are in CLAUDE.md. M3 is the first delegated milestone (`bench-runner`). |
 | U-10 | 2026-12-10 | Keep the wall-clock stop; no CPU-time stop | CF reports CPU time, and some tests get only ≈ 55–90% of a core (F-21). Stopping on CPU time would give those tests more iterations, but an unknown CF wall-clock limit could turn them into TLE (0 points). The user agreed it is too risky: PLAN.md 9d is dropped and the 4.5 s wall-clock stop (IM-11) stays. |
+| U-11 | 2026-12-10 | Keep TIME_LIMIT at 4.5 s for now | Raising the stop to 4.7 s (PLAN.md 9e) would give ≈ +4% iterations (≈ +0.3 points) at a small TLE risk (max CF time so far 4515 ms of 5 s). The user deferred it: leave it out for now and revisit only as a last squeeze for more points, asking the user again then. |
 
 ## Implementation decisions
 
