@@ -39,7 +39,7 @@ The shell is Windows (Git Bash / PowerShell). Binaries may need `.exe`.
 
 - **Stdout must be exactly N integers** and nothing else, because any extra token scores 0. Debug output goes to stderr only (e.g. under `#ifdef LOCAL`).
 - **Never output an order you haven't checked.** Check it with `fullEval` against precedence, intervals and `Cost ≤ B` (exact `long long`) before printing. If the check fails, print the best previously valid order.
-- **Time:** stop the search at about 4.5 s (IM-11) using `std::chrono::steady_clock`. Codeforces judges on Windows, so leave margin.
+- **Time:** stop the search at about 4.7 s (U-12; was 4.5 s, IM-11) using `std::chrono::steady_clock`. Codeforces judges on Windows, so leave margin.
 - The template's `cin >> t` must stay removed: there is one instance per input.
 - Read input with a fast buffered reader. There are up to 500k real tokens.
 

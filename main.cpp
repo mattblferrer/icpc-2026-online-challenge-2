@@ -191,9 +191,9 @@ void printOrder(const vector<int>& perm) {
 const auto T_START = chrono::steady_clock::now();
 inline double elapsed() { return chrono::duration<double>(chrono::steady_clock::now() - T_START).count(); }
 #ifndef TLIM
-#define TLIM 4.5
+#define TLIM 4.7
 #endif
-const double TIME_LIMIT = TLIM;  // search stop (IM-11); -DTLIM=... only for local long-run references
+const double TIME_LIMIT = TLIM;  // search stop (IM-11, 4.7 s since U-12); -DTLIM=... only for local long-run references
 mt19937_64 rng(20261210);  // fixed seed: runs are reproducible
 
 ll costOf(const vector<int>& perm) {
