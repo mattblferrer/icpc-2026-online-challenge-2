@@ -39,6 +39,9 @@ def instance_QU(path):
     return q, u
 
 
+PIN_POOL = None  # queue of logical CPUs to pin solver runs to (--pin), or None
+
+
 def run_one(exe, inst, tmpdir):
     q, u = instance_QU(inst)
     out = os.path.join(tmpdir, "%s_%s.out" % (os.path.basename(exe), os.path.basename(inst)))
@@ -46,8 +49,20 @@ def run_one(exe, inst, tmpdir):
          "cost_factor": 0.0, "quality": 0.0, "risk_factor": 0.0, "time": 0.0, "note": ""}
     t0 = time.perf_counter()
     try:
-        with open(inst, "rb") as fi, open(out, "wb") as fo:
-            p = subprocess.run([exe], stdin=fi, stdout=fo, stderr=subprocess.DEVNULL, timeout=TIMEOUT)
+        cpu = PIN_POOL.get() if PIN_POOL is not None else None
+        try:
+            with open(inst, "rb") as fi, open(out, "wb") as fo:
+                p = subprocess.Popen([exe], stdin=fi, stdout=fo, stderr=subprocess.DEVNULL)
+                if cpu is not None:
+                    import psutil
+                    psutil.Process(p.pid).cpu_affinity([cpu])
+                p.wait(timeout=TIMEOUT)
+        except subprocess.TimeoutExpired:
+            p.kill()
+            raise
+        finally:
+            if cpu is not None:
+                PIN_POOL.put(cpu)
         r["time"] = time.perf_counter() - t0
         if p.returncode != 0:
             r["note"] = "solver exit %d" % p.returncode
@@ -168,8 +183,17 @@ def main():
     ap.add_argument("--jobs", type=int, default=8)
     ap.add_argument("--quiet", action="store_true", help="no per-test table")
     ap.add_argument("--timeout", type=float, default=TIMEOUT, help="solver timeout in s (default %(default)s)")
+    ap.add_argument("--pin", help="comma-separated logical CPUs; each run is pinned to a free one and "
+                    "--jobs becomes their count (e.g. 0,2,4,6 = the 4 fast Zen 5 cores, IM-29)")
     a = ap.parse_args()
     globals()["TIMEOUT"] = a.timeout
+    if a.pin:
+        import queue
+        cpus = [int(c) for c in a.pin.split(",")]
+        globals()["PIN_POOL"] = queue.Queue()
+        for c in cpus:
+            PIN_POOL.put(c)
+        a.jobs = len(cpus)
 
     need(SCORER, "scorer")
     exe = need(os.path.abspath(a.bin), "solver")

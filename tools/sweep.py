@@ -45,9 +45,10 @@ def main():
     ap.add_argument("variants", nargs="+", help='NAME="FLAGS"; the first is the reference')
     ap.add_argument("--iters", type=int, default=64000000)
     ap.add_argument("--seeds", type=int, default=1)
-    ap.add_argument("--set", default="tune", choices=["tune", "holdout", "both"])
+    ap.add_argument("--set", default="tune", choices=["tune", "holdout", "both", "none"])
     ap.add_argument("--jobs", type=int, default=22)
     ap.add_argument("--src", default=os.path.join(ROOT, "main.cpp"))
+    ap.add_argument("--files", nargs="*", help="explicit instances or globs (added to --set unless --set none)")
     a = ap.parse_args()
     if a.iters % 256:
         sys.exit("--iters must be a multiple of 256")
@@ -56,8 +57,9 @@ def main():
     for v in a.variants:
         name, _, flags = v.partition("=")
         var.append((name, flags.strip().strip('"')))
-    sets = ["tune", "holdout"] if a.set == "both" else [a.set]
+    sets = {"both": ["tune", "holdout"], "none": []}.get(a.set, [a.set])
     tests = [t for st in sets for t in sorted(glob.glob(os.path.join(ROOT, "tests", st, "*.in")))]
+    tests += [os.path.abspath(p) for f in (a.files or []) for p in (sorted(glob.glob(f)) or [f])]
     t0 = time.time()
     with ThreadPoolExecutor(max_workers=min(len(var) * a.seeds, 12)) as ex:
         exes = {(n, s): ex.submit(build, n, f, a.iters, s, os.path.abspath(a.src))

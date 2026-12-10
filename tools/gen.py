@@ -12,7 +12,7 @@ import math
 import random
 import sys
 
-FAMILIES = ["random", "cost", "gain", "risk", "heavy", "mixed", "edge"]
+FAMILIES = ["random", "cost", "gain", "risk", "heavy", "mixed", "edge", "conflict"]
 MAXB = 10**15
 LAST_ORDER = []
 
@@ -165,6 +165,15 @@ def generate(family, n, seed):
         m_target = rng.randint(2 * n, 4 * n)
         mode = "mixed"
         slack_milli = rng.choice([10, 30, 100])
+    elif family == "conflict":  # budget binds: B near min cost, high-S path in a costly order
+        O = [loguni(rng, 1, 20000) for _ in range(n)]
+        pin = [loguni(rng, 1, 3000) for _ in range(n)]
+        pout = [loguni(rng, 1, 3000) for _ in range(n)]
+        L0 = loguni(rng, 1, 20000)
+        order = smith_order(rng, O, pin, 0.1)
+        m_target = rng.randint(0, n)
+        mode = "wide"
+        slack_milli = rng.choice([0, 2, 10])
     elif family == "edge":
         O = [rng.randint(0, 3000) for _ in range(n)]
         pin = [rng.randint(1, 500) for _ in range(n)]
@@ -226,6 +235,16 @@ def generate(family, n, seed):
 
 def build_matrices(rng, family, n, order):
     path = [(order[k], order[k + 1]) for k in range(n - 1)]
+    if family == "conflict":
+        # hidden high-S, low-R path along a random permutation, unrelated to the cheap order
+        rho = list(range(n))
+        rng.shuffle(rho)
+        S = rand_mat(rng, n, 0, 50000)
+        R = rand_mat(rng, n, 0, 500)
+        for k in range(n - 1):
+            S[rho[k]][rho[k + 1]] = rng.randint(85000, 100000)
+            R[rho[k]][rho[k + 1]] = rng.randint(0, 100)
+        return S, R
     if family in ("random", "cost", "edge", "heavy"):
         S = rand_mat(rng, n, 0, 100000)
         R = rand_mat(rng, n, 0, 1000)

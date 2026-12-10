@@ -736,7 +736,7 @@ struct FastRng {  // xorshift64*: much cheaper than mt19937_64 in the SA inner l
 #define T0MUL 1.0
 #endif
 #ifndef TENDR
-#define TENDR 1e-3
+#define TENDR 3e-2  // T_end / T0 (E-32: 1e-3 froze the last ~half of the run)
 #endif
 const uint32_t SWAP_PCT = SWAP_PCT_V;  // % of SA moves that are position swaps (E-8)
 
