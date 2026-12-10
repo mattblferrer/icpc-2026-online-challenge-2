@@ -194,6 +194,15 @@ inline double elapsed() { return chrono::duration<double>(chrono::steady_clock::
 #define TLIM 4.5
 #endif
 const double TIME_LIMIT = TLIM;  // search stop (IM-11); -DTLIM=... only for local long-run references
+// Window DP polish after SA (M8): SA stops DP_TIME seconds early to leave it time. -DDP_OFF disables it.
+#ifndef DP_TIME
+#define DP_TIME 0.3
+#endif
+#ifdef DP_OFF
+const double SA_LIMIT = TIME_LIMIT;
+#else
+const double SA_LIMIT = TIME_LIMIT - DP_TIME;
+#endif
 mt19937_64 rng(20261210);  // fixed seed: runs are reproducible
 
 ll costOf(const vector<int>& perm) {
@@ -888,7 +897,7 @@ inline void checkSA(const SAState&, const char*) {}
 // Anneals from a valid start until TIME_LIMIT. Returns the best-f order seen (the start
 // itself if SA cannot run). The caller re-checks the result with fullEval.
 vector<int> anneal(const vector<int>& start) {
-    if (N < 2 || elapsed() >= TIME_LIMIT) return start;
+    if (N < 2 || elapsed() >= SA_LIMIT) return start;
     SAState cur;
     cur.initSA(start);
     if (cur.cost > B || !fullEval(start).valid) return start;  // SA keeps Cost ≤ B: needs a valid start
@@ -941,7 +950,7 @@ vector<int> anneal(const vector<int>& start) {
     vector<int> best = cur.perm;
 
     const double tStart = elapsed();
-    const double span = max(1e-9, TIME_LIMIT - tStart);
+    const double span = max(1e-9, SA_LIMIT - tStart);
     double T = T0;
     long long iters = 0, accepted = 0, improvedBest = 0, budgetRej = 0, validRej = 0;
 #ifdef LOCAL
@@ -952,11 +961,15 @@ vector<int> anneal(const vector<int>& start) {
     while (true) {
         if ((iters & 255) == 0) {
 #ifdef FIXED_ITERS  // deterministic mode (M7): fixed iteration budget, output independent of speed
-            if (iters >= (long long)FIXED_ITERS) break;
-            double frac = (double)iters / (double)FIXED_ITERS;
+#ifndef FI_SCALE
+#define FI_SCALE 1.0  // screening only: scale the iteration budget, e.g. to model time reserved for the DP
+#endif
+            const long long FI_N = (long long)((double)FIXED_ITERS * FI_SCALE);
+            if (iters >= FI_N) break;
+            double frac = (double)iters / (double)FI_N;
 #else
             double now = elapsed();
-            if (now >= TIME_LIMIT) break;
+            if (now >= SA_LIMIT) break;
             double frac = (now - tStart) / span;
 #endif
             T = T0 * pow(T_END / T0, frac);
@@ -1032,6 +1045,241 @@ vector<int> anneal(const vector<int>& start) {
     return best;
 }
 
+// ---------------------------------------------------------------------------
+// Window DP polish (M8): re-optimizes windows of DP_L consecutive positions exactly with a
+// subset DP over the window's agents, on f linearized at the current state:
+//   maximize Σ_path [S/λ − 0.002·R] − (1/B)·Σ_i pin_{w_i}·T_i,  λ = Q+G (reals),
+// path edges = prv→w_1, w_i→w_{i+1}, w_L→nxt (outer ones only if they exist), and
+// T_i = T_s + ΣO of the window agents placed before. pout·O and everything outside the
+// window do not depend on the window's order. Precedence (window-internal predecessors
+// placed first; outer predecessors are before s in a valid order) and the original
+// intervals hold by construction; the budget and the exact f are checked in integers
+// before a window is accepted, so the state stays valid.
+// ---------------------------------------------------------------------------
+#ifndef DP_L
+#define DP_L 12
+#endif
+#ifndef DP_PASSES
+#define DP_PASSES 50
+#endif
+
+struct DPStats {
+    long long windows = 0, skipped = 0, differ = 0, improved = 0, budgetRej = 0, fRej = 0;
+    int passes = 0;
+    double fGain = 0;
+};
+
+#ifdef LOCAL
+long long dpBruteChecks = 0, dpBruteFail = 0;
+#endif
+vector<int> dpPolish(const vector<int>& start, [[maybe_unused]] double deadline, DPStats& stt) {
+    if (N < 2) return start;
+    SAState st;
+    st.initSA(start);
+    if (st.cost > B) return start;
+    const int LW = min(DP_L, N);
+    const int FULLSZ = 1 << LW;
+    static vector<double> dp;
+    static vector<signed char> par;
+    static vector<ll> sumO;
+    static vector<char> live;
+    dp.assign((size_t)FULLSZ * LW, 0), par.assign((size_t)FULLSZ * LW, -1);
+    sumO.assign(FULLSZ, 0), live.assign(FULLSZ, 0);
+    vector<int> idx(N, -1);
+    const double NEG = -1e300;
+    const int stride = max(1, LW / 2);
+    double curF = fOf(st.Gm, st.Em, st.cost);
+    // Dirty tracking: a window's argmax depends only on its agents, prv and nxt (Σ pin·T_s is
+    // order-independent; λ drift is ignored), so a window already solved is skipped until a
+    // position in [s−1, s+L] changes. stamp = accept counter at the last change of a position.
+    vector<long long> changed(N, 0), checkedAt(N, -1);
+    long long version = 0;
+    int quietPasses = 0;  // consecutive passes without improvement (offsets alternate)
+    for (int pass = 0; pass < DP_PASSES; ++pass) {
+#ifdef LOCAL
+        const double tPass = elapsed();
+#endif
+        bool passImproved = false, timeUp = false;
+        const int off = (pass & 1) ? stride / 2 : 0;
+        // window starts: 0 (covers the head), then off + m·stride, last one clipped to end at N
+        for (int s = 0;;) {
+#ifndef FIXED_ITERS
+            if (elapsed() >= deadline) { timeUp = true; break; }
+#endif
+            const int L = min(LW, N - s);
+            long long lastCh = 0;
+            for (int p = max(0, s - 1); p <= min(N - 1, s + L); ++p) lastCh = max(lastCh, changed[p]);
+            if (L >= 2 && checkedAt[s] >= lastCh) ++stt.skipped;
+            else if (L >= 2) {
+                ++stt.windows;
+                checkedAt[s] = version;
+                int W[32];
+                for (int i = 0; i < L; ++i) W[i] = st.perm[s + i], idx[W[i]] = i;
+                const int prv = s > 0 ? st.perm[s - 1] : -1, nxt = s + L < N ? st.perm[s + L] : -1;
+                const ll Ts = L0 + st.PO[s];
+                const ll qg = QsumM + st.Gm;
+                const double invLam = qg > 0 ? 1.0 / (double)qg : 1.0;  // S/λ: both in thousandths
+                const double invB = 1.0 / (double)B;
+                double w[32][32], wP[32], wN[32];
+                int predM[32], posOK[32];
+                for (int i = 0; i < L; ++i) {
+                    for (int j = 0; j < L; ++j)
+                        w[i][j] = i == j ? 0 : S(W[i], W[j]) * invLam - 0.002e-3 * R(W[i], W[j]);
+                    wP[i] = prv >= 0 ? S(prv, W[i]) * invLam - 0.002e-3 * R(prv, W[i]) : 0;
+                    wN[i] = nxt >= 0 ? S(W[i], nxt) * invLam - 0.002e-3 * R(W[i], nxt) : 0;
+                    predM[i] = 0;
+                    for (int u : preds[W[i]])
+                        if (idx[u] >= 0) predM[i] |= 1 << idx[u];
+                    posOK[i] = 0;
+                    for (int p = 0; p < L; ++p)
+                        if (s + p >= lo[W[i]] - 1 && s + p <= hi[W[i]] - 1) posOK[i] |= 1 << p;
+                }
+                const int full = (1 << L) - 1;
+                for (int m = 1; m <= full; ++m) sumO[m] = sumO[m & (m - 1)] + O[W[__builtin_ctz(m)]];
+                fill(live.begin(), live.begin() + full + 1, 0);
+                for (int m = 0; m <= full; ++m)
+                    for (int i = 0; i < L; ++i) dp[(size_t)m * L + i] = NEG;
+                for (int i = 0; i < L; ++i)
+                    if (!predM[i] && (posOK[i] & 1)) {
+                        dp[(size_t)(1 << i) * L + i] = wP[i] - (double)pin[W[i]] * (double)Ts * invB;
+                        live[1 << i] = 1;
+                    }
+                for (int m = 1; m < full; ++m) {
+                    if (!live[m]) continue;
+                    const int p = __builtin_popcount(m);
+                    const double Tm = (double)(Ts + sumO[m]) * invB;
+                    int cand = 0;  // agents that can be placed next at position s + p
+                    for (int v = 0; v < L; ++v)
+                        if (!(m >> v & 1) && !(predM[v] & ~m) && (posOK[v] >> p & 1)) cand |= 1 << v;
+                    if (!cand) continue;
+                    const double* dm = &dp[(size_t)m * L];
+                    for (int last = 0; last < L; ++last) {
+                        const double base = dm[last];
+                        if (base <= NEG) continue;
+                        for (int c = cand; c; c &= c - 1) {
+                            const int v = __builtin_ctz(c);
+                            const int m2 = m | 1 << v;
+                            const double val = base + w[last][v] - (double)pin[W[v]] * Tm;
+                            double& d = dp[(size_t)m2 * L + v];
+                            if (val > d) d = val, par[(size_t)m2 * L + v] = (signed char)last, live[m2] = 1;
+                        }
+                    }
+                }
+                int bl = -1;
+                double bv = NEG;
+                for (int i = 0; i < L; ++i) {
+                    const double d = dp[(size_t)full * L + i];
+                    if (d > NEG && d + wN[i] > bv) bv = d + wN[i], bl = i;
+                }
+#ifdef LOCAL
+                if (L <= 8 && getenv("DP_BRUTE")) {  // optimality check of the DP against enumeration
+                    int q[32];
+                    iota(q, q + L, 0);
+                    double best = NEG;
+                    do {
+                        int m = 0;
+                        bool ok = true;
+                        double val = 0;
+                        ll T = Ts;
+                        for (int t = 0; t < L && ok; ++t) {
+                            const int v = q[t];
+                            if ((predM[v] & ~m) || !(posOK[v] >> t & 1)) ok = false;
+                            val += (t == 0 ? wP[v] : w[q[t - 1]][v]) - (double)pin[W[v]] * (double)T * invB;
+                            T += O[W[v]], m |= 1 << v;
+                        }
+                        if (ok) best = max(best, val + wN[q[L - 1]]);
+                    } while (next_permutation(q, q + L));
+                    ++dpBruteChecks;
+                    if (fabs(best - bv) > 1e-9 * max(1.0, fabs(best)) && !(best <= NEG && bv <= NEG)) {
+                        ++dpBruteFail;
+                        cerr << "DP BRUTE MISMATCH at s " << s << ": dp " << bv << " brute " << best << "\n";
+                    }
+                }
+#endif
+                if (bl >= 0) {
+                    int ord[32];
+                    for (int m = full, v = bl, t = L - 1; t >= 0; --t) {
+                        ord[t] = v;
+                        const int pv = par[(size_t)m * L + v];
+                        m ^= 1 << v, v = pv;
+                    }
+                    bool same = true;
+                    for (int t = 0; t < L; ++t) same &= W[ord[t]] == W[t];
+                    if (!same) {
+                        ++stt.differ;
+                        // Exact integer Δ: window cost Σ pin·T (pout·O unchanged), and the path edges.
+                        ll oldC = 0, newC = 0, T1 = Ts, T2 = Ts, dG = 0, dE = 0;
+                        for (int t = 0; t < L; ++t) {
+                            const int a = W[t], b = W[ord[t]];
+                            oldC += pin[a] * T1, T1 += O[a];
+                            newC += pin[b] * T2, T2 += O[b];
+                        }
+                        auto edges = [&](auto get, ll& g, ll& e) {
+                            g = e = 0;
+                            int last = prv;
+                            for (int t = 0; t < L; ++t) {
+                                const int a = get(t);
+                                if (last >= 0) g += S(last, a), e += R(last, a);
+                                last = a;
+                            }
+                            if (nxt >= 0) g += S(last, nxt), e += R(last, nxt);
+                        };
+                        ll gO, eO, gN, eN;
+                        edges([&](int t) { return W[t]; }, gO, eO);
+                        edges([&](int t) { return W[ord[t]]; }, gN, eN);
+                        dG = gN - gO, dE = eN - eO;
+                        const ll nc = st.cost + newC - oldC;
+                        if (nc > B) ++stt.budgetRej;
+                        else {
+                            const double nf = fOf(st.Gm + dG, st.Em + dE, nc);
+                            if (nf > curF + 1e-12) {
+                                for (int t = 0; t < L; ++t) st.perm[s + t] = W[ord[t]];
+                                st.refresh(s, s + L - 1);
+                                st.cost = nc, st.Gm += dG, st.Em += dE;
+                                ++version;
+                                for (int t = 0; t < L; ++t) changed[s + t] = version;
+                                checkedAt[s] = version;
+                                stt.fGain += nf - curF;
+                                curF = nf;
+                                ++stt.improved;
+                                passImproved = true;
+                                checkSA(st, "dp window");
+                            } else {
+                                ++stt.fRej;
+#ifdef LOCAL
+                                double cl = 0;  // linear value of the current window order
+                                for (int t = 0; t < L; ++t) {
+                                    if (t == 0) cl += wP[0];
+                                    else cl += w[t - 1][t];
+                                }
+                                cl += wN[L - 1];
+                                for (int t = 0, T = 0; t < L; ++t) cl -= (double)pin[W[t]] * (double)(Ts + T) * invB, T += (int)O[W[t]];
+                                if (getenv("DP_VERBOSE"))
+                                    cerr << "  fRej s " << s << " linGain " << bv - cl << " exactGain " << nf - curF
+                                         << " dG " << dG << " dE " << dE << " dC " << newC - oldC << "\n";
+#endif
+                            }
+                        }
+                    }
+                }
+                for (int i = 0; i < L; ++i) idx[W[i]] = -1;
+            }
+            if (s + L >= N) break;
+            s = s == 0 && off > 0 ? off : s + stride;
+            if (s + LW > N) s = max(0, N - LW);  // last window ends exactly at N
+        }
+        ++stt.passes;
+#ifdef LOCAL
+        cerr << "DP pass " << pass << " (off " << off << "): " << 1000 * (elapsed() - tPass) << " ms, improved so far "
+             << stt.improved << "\n";
+#endif
+        if (timeUp) break;
+        quietPasses = passImproved ? 0 : quietPasses + 1;
+        if (quietPasses >= 2) break;  // both offsets tried without improvement
+    }
+    return st.perm;
+}
+
 int main(int argc, char** argv) {
     readInput();
 
@@ -1050,6 +1298,17 @@ int main(int argc, char** argv) {
     vector<int> init = buildInitial();
     Eval eInit = fullEval(init);
     vector<int> sa = eInit.valid ? anneal(init) : init;
+#ifndef DP_OFF
+    DPStats dps;
+    [[maybe_unused]] const double tDP = elapsed();
+    if (fullEval(sa).valid) sa = dpPolish(sa, TIME_LIMIT, dps);  // needs a valid start (Cost <= B)
+#ifdef LOCAL
+    cerr << "DP polish: passes " << dps.passes << " windows " << dps.windows << " skipped " << dps.skipped << " differ " << dps.differ
+         << " improved " << dps.improved << " budgetRej " << dps.budgetRej << " fRej " << dps.fRej << " f gain "
+         << setprecision(9) << dps.fGain << " time " << 1000 * (elapsed() - tDP) << " ms  bruteChecks "
+         << dpBruteChecks << " bruteFail " << dpBruteFail << " checkFailures " << saCheckFailures << "\n";
+#endif
+#endif
     Eval eSA = fullEval(sa);
     // Hard rule (IM-7): print only an order checked by fullEval. Take the valid one with
     // more points; if neither is valid, the initial (lowest-cost) order is the best we have.
