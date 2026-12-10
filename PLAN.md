@@ -54,7 +54,6 @@ The state is always valid: `perm`, `pos[]`, G, E, Cost. Any move that breaks a c
 | --- | --- | --- |
 | Block exchange (primary) | O(1) | O(\|A\|+\|B\|): cross precedence + shifted intervals |
 | Swap positions p < q (secondary, required: F-10) | edges O(1); ΔCost = (pin_x − pin_y)·ΣO(mid) + (O_y − O_x)·Σpin(mid) + O_y·pin_x − O_x·pin_y, **O(1)** with prefix sums | no successor of x in (p, q], no predecessor of y in [p, q); intervals of x and y |
-
 | Candidate-edge move (50% of moves, IM-25) | same as the block exchange / swap it builds | same |
 
 Candidate-edge moves (M6a): pick a pair (a, b) from top-10 successor/predecessor lists by S − 0.002·(Q+G)·R, and build a block exchange or swap that makes b follow a. Uniform moves remain for the other 50%.
