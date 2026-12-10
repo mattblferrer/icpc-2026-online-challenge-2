@@ -32,7 +32,7 @@ SEEDS = [0x9E3779B97F4A7C15, 0x2545F4914F6CDD1D, 0x5851F42D4C957F2D, 0x14057B7EF
 
 def short(f):
     """Column label: plant families ap-flat-X -> f.X, ap-cost-X -> c.X, b80-flat-X -> bf.X, b80-cost-X -> bc.X."""
-    for a, b in (("ap-flat-", "f."), ("ap-cost-", "c."), ("b80-flat-", "bf."), ("b80-cost-", "bc.")):
+    for a, b in (("rnd-flat-", "r."), ("ap-flat-", "f."), ("ap-cost-", "c."), ("b80-flat-", "bf."), ("b80-cost-", "bc.")):
         if f.startswith(a):
             f = b + f[len(a):]
     return f[:8]
@@ -53,7 +53,7 @@ def main():
     ap.add_argument("variants", nargs="+", help='NAME="FLAGS"; the first is the reference')
     ap.add_argument("--iters", type=int, default=64000000)
     ap.add_argument("--seeds", type=int, default=1)
-    ap.add_argument("--set", default="tune", choices=["tune", "holdout", "plant", "both", "none"])
+    ap.add_argument("--set", default="tune", choices=["tune", "holdout", "plant", "plantr", "both", "none"])
     ap.add_argument("--jobs", type=int, default=22)
     ap.add_argument("--src", default=os.path.join(ROOT, "main.cpp"))
     ap.add_argument("--files", nargs="*", help="explicit instances or globs (added to --set unless --set none)")

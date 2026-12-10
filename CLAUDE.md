@@ -33,6 +33,7 @@ python tools/speed.py bin/fx_old.exe bin/fx_new.exe     # time FIXED_ITERS build
 g++ -O2 -std=c++17 -DTLIM=45 main.cpp -o bin/main_long45.exe   # long-run reference (bench with --timeout 70)
 python tools/make_diag.py                   # tests/diag: cost-flat, unconstrained instances (IM-38, F-23)
 python tools/make_plant.py                 # tests/plant: 33 planted-reference tests X.in + X.ans; bench.py/sweep.py --set plant report gap% to the reference (IM-42)
+python tools/make_plantr.py                # tests/plantr: 15 tests (modes iv05/iv25/light/preconly/mixed x 3 seeds) planted around a RANDOM order, no .ans; sweep.py/bench.py --set plantr report points only (PLAN 11c)
 python tools/polish_check.py X.in X.out     # is an order locally optimal for two-candidate segment exchange? (E-54)
 python tools/ap_patch.py X.in X.ap          # assignment + patching order (often invalid: check with bin/main X.ap < X.in)
 ```

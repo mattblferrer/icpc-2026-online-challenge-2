@@ -222,7 +222,7 @@ def need(path, what):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("files", nargs="*", help="explicit instance files (default: whole --set)")
-    ap.add_argument("--set", default="tune", choices=["tune", "holdout", "plant"])
+    ap.add_argument("--set", default="tune", choices=["tune", "holdout", "plant", "plantr"])
     ap.add_argument("--bin", default=os.path.join("bin", "main.exe"))
     ap.add_argument("--ab", metavar="BEST_BIN", help="also run this binary and print deltas (cand - best)")
     ap.add_argument("--jobs", type=int, default=8)
