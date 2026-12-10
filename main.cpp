@@ -382,13 +382,17 @@ struct CostLS {
         ll SOB = PO[k + 1] - PO[j + 1], SPB = PP[k + 1] - PP[j + 1];
         return SOB * SPA - SOA * SPB;
     }
-    bool valid(int i, int j, int k) const {
+    bool validIv(int i, int j, int k) const {  // interval part of valid()
         int lenA = j - i + 1, lenB = k - j;
         for (int p = i; p <= j; ++p)
             if (slR[p] < lenB) return false;
         for (int p = j + 1; p <= k; ++p)
             if (slL[p] < lenA) return false;
-        if (lenA <= lenB) {
+        return true;
+    }
+    bool valid(int i, int j, int k) const { return validIv(i, j, k) && validPrec(i, j, k); }
+    bool validPrec(int i, int j, int k) const {  // precedence part of valid()
+        if (j - i + 1 <= k - j) {
             for (int p = i; p <= j; ++p)
                 for (int s : succs[perm[p]])
                     if (pos[s] > j && pos[s] <= k) return false;
@@ -778,11 +782,24 @@ inline int distOf(uint32_t u, uint32_t v) {
 // One SA move: a block exchange (i, j, k), or a position swap (p, q) = (i, k) with
 // k − i ≥ 2 when isSwap. Requires N ≥ 2 (swaps only when N ≥ 3). ru is a uniform 32-bit
 // number drawn with the move, for the Metropolis test.
+#ifndef PT
+#define PT 0  // pin-transparent block exchange (M11c): 0 off, 1 after an interval failure, 2 direct
+#endif
+#ifndef PT_RMAX
+#define PT_RMAX 1000  // PT only for ranges k − i < PT_RMAX
+#endif
+#ifndef PT_TGT
+#define PT_TGT 0  // 1: PT only for candidate-edge moves
+#endif
 struct Move {
     bool isSwap;
     int i, j, k;
     uint32_t ru;
+#if PT
+    bool tgt;
+#endif
 };
+#define PTUSE(m) (!m.isSwap && (!PT_TGT || m.tgt) && m.k - m.i < PT_RMAX)
 // ---------------------------------------------------------------------------
 // Candidate-edge moves (M6): build a block exchange or swap that creates a chosen edge
 // (a, b) taken from a top-K list. Edge weight in f units times (Q+G):
@@ -884,7 +901,12 @@ inline void sampleAny(FastRng &r, Move &m, const CostLS &st) {
     uint64_t w = r.next();
     bool isSwap;
     if (fld(w, 0) < thTgt) {
-        if (sampleTargeted(r, w, st, m)) return;
+        if (sampleTargeted(r, w, st, m)) {
+#if PT
+            m.tgt = true;
+#endif
+            return;
+        }
         w = r.next();
         isSwap = fld(w, 0) < thSwapFb;
     }
@@ -894,6 +916,9 @@ inline void sampleAny(FastRng &r, Move &m, const CostLS &st) {
     const uint64_t w2 = r.next();
     m.ru = (uint32_t)(w2 >> 32);
     m.isSwap = isSwap;
+#if PT
+    m.tgt = false;
+#endif
     if (isSwap) {
         const int d = min(distOf(fld(w, 1), fld(w, 2)), N - 1);
         m.i = scale16(fld(w, 3), (uint32_t)(N - d));
@@ -1127,6 +1152,113 @@ vector<int> polishOrder(const vector<int> &start, double deadline) {
 }
 #endif
 
+// Pin-transparent block exchange (M11c): in A = perm[i..j], B = perm[j+1..k], agents that
+// can't take the plain shift (A: slR < |B|, B: slL < |A|) stay put; the free slots of [i..k]
+// take the free agents B' then A' in order. Same agent set in [i..k], so ΔCost and ΔG/ΔE
+// are O(range) scans. Applies the move and returns true if accepted (Metropolis on ru).
+#if PT
+vector<int> ptArr, ptSA, ptSP, ptNp;  // new arrangement; seq B',A' (agent, old pos); new pos
+#ifdef LOCAL
+long long ptC[8], ptFix, ptLen, ptBrute, ptBuilt;  // tried noop iv budget metro prec acc
+#define PTC(x) ++ptC[x]
+#else
+#define PTC(x) (void)0
+#endif
+bool ptMove(SAState &s, int i, int j, int k, uint32_t ru, double T) {
+    const int lenA = j - i + 1, lenB = k - j;
+    int nb = 0, n, c = 0;
+    PTC(0);
+    for (int p = j + 1; p <= k; ++p)
+        if (s.slL[p] >= lenA) ptSA[nb] = s.perm[p], ptSP[nb++] = p;
+    if (!nb) return PTC(1), false;
+#ifdef LOCAL
+    const bool br = ptBrute > 0 && ++ptBuilt % ptBrute == 0;
+#else
+    const bool br = false;
+#endif
+    bool ivOk = true;
+    ll oc = 0, nc = 0, run = 0;
+    n = nb;
+    for (int q = i; q <= k; ++q) {
+        int a = s.perm[q];
+        oc += pin[a] * (s.PO[q] - s.PO[i]);
+        if (q <= j ? s.slR[q] >= lenB : s.slL[q] >= lenA) {
+            if (q <= j) ptSA[n] = a, ptSP[n++] = q;
+            const int p0 = ptSP[c];
+            a = ptSA[c++];
+            if (q > p0 ? q - p0 > s.slR[p0] : p0 - q > s.slL[p0]) {
+                if (!br) return PTC(2), false;
+                ivOk = false;
+            }
+        }
+        ptArr[q - i] = a;
+        nc += pin[a] * run, run += O[a];
+    }
+    if (n == nb) return PTC(1), false;  // A' empty: identity
+    const ll dC = nc - oc;
+    const bool bOk = s.cost + dC <= B;
+    if (!bOk && !br) return PTC(3), false;
+    ll dG = 0, dE = 0;
+    for (int p = max(i - 1, 0), e = min(k, N - 2); p <= e; ++p) {
+        const int ox = s.perm[p], oy = s.perm[p + 1];
+        const int x = p >= i ? ptArr[p - i] : ox, y = p < k ? ptArr[p + 1 - i] : oy;
+        if (x == ox && y == oy) continue;
+        const int v = SRv(x, y), w = SRv(ox, oy);
+        dG += (ll)(v >> SR_SHIFT) - (w >> SR_SHIFT);
+        dE += (ll)(v & SR_MASK) - (w & SR_MASK);
+    }
+    const double df = deltaF(QsumM + s.Gm, dG, dE, dC);
+#ifndef EXACTMATH
+    const bool mOk = df >= 0 || (df >= -30 * T && (double)ru * 0x1p-32 < fastExpNeg(-df / T));
+#else
+    const bool mOk = df >= 0 || (df >= -30 * T && (double)ru * 0x1p-32 < exp(df / T));
+#endif
+    if (!mOk && !br) return PTC(4), false;
+    bool pOk = true;
+    if (M) {
+        for (int q = i; q <= k; ++q) ptNp[ptArr[q - i]] = q;
+        for (int t = 0; t < n && pOk; ++t) {  // A' must stay before successors, B' after predecessors
+            const int x = ptSA[t], nx = ptNp[x];
+            for (int u : t < nb ? preds[x] : succs[x]) {
+                const int pu = s.pos[u];
+                if (pu >= i && pu <= k && (t < nb ? ptNp[u] > nx : ptNp[u] < nx)) {
+                    pOk = false;
+                    break;
+                }
+            }
+        }
+    }
+#ifdef LOCAL
+    if (br) {
+        vector<int> np = s.perm;
+        copy(ptArr.begin(), ptArr.begin() + (k - i + 1), np.begin() + i);
+        Eval e = fullEval(np);
+        ll g = 0, r = 0;
+        for (int q = 0; q + 1 < N; ++q) g += S(np[q], np[q + 1]), r += R(np[q], np[q + 1]);
+        const bool v = e.valid || string(e.reason) == "token-cost budget exceeded";
+        if (costOf(np) != s.cost + dC || g != s.Gm + dG || r != s.Em + dE || v != (ivOk && pOk)) {
+            ++saCheckFailures;
+            cerr << "PT BRUTE FAILED (" << i << "," << j << "," << k << ") iv " << ivOk << " prec " << pOk << " vs "
+                << e.reason << " dC " << dC << " vs " << costOf(np) - s.cost << " dG " << dG << " vs " << g - s.Gm
+                << " dE " << dE << " vs " << r - s.Em << "\n";
+        }
+    }
+#endif
+    if (!ivOk) return PTC(2), false;
+    if (!bOk) return PTC(3), false;
+    if (!mOk) return PTC(4), false;
+    if (!pOk) return PTC(5), false;
+    PTC(6);
+#ifdef LOCAL
+    ptFix += (k - i + 1) - n, ptLen += k - i + 1;
+#endif
+    copy(ptArr.begin(), ptArr.begin() + (k - i + 1), s.perm.begin() + i);
+    s.refresh(i, k);
+    s.cost += dC, s.Gm += dG, s.Em += dE;
+    return true;
+}
+#endif
+
 // Anneals from a valid start until TIME_LIMIT. Returns the best-f order seen (the start
 // itself if SA cannot run). The caller re-checks the result with fullEval.
 vector<int> anneal(const vector<int> &start) {
@@ -1200,6 +1332,34 @@ vector<int> anneal(const vector<int> &start) {
     long long nextResync = RESYNC;
     double frac = 0, runStart = 0, runBestF = curF, lastImp = 0, Trun0 = T0;
     [[maybe_unused]] int restarts = 0;
+    auto onAccept = [&]() {  // bookkeeping after any applied move
+        ++accepted;
+        curF = fOf(cur.Gm, cur.Em, cur.cost);
+        if (curF > runBestF) runBestF = curF, lastImp = frac;
+        if (curF > bestF) {
+            bestF = curF;
+            best = cur.perm;
+            ++improvedBest;
+        }
+#ifdef LOCAL
+        if (checkEvery > 0 && iters % checkEvery == 0) checkSA(cur, "stress");
+#endif
+        if (accepted >= nextResync) {
+            nextResync += RESYNC;
+#ifdef LOCAL
+            checkSA(cur, "resync");
+#endif
+            cur.cost = costOf(cur.perm);
+            cur.recomputeGE();
+            curF = fOf(cur.Gm, cur.Em, cur.cost);
+        }
+        };
+#if PT
+    ptArr.assign(N, 0), ptSA.assign(N, 0), ptSP.assign(N, 0), ptNp.assign(N, 0);
+#ifdef LOCAL
+    if (const char *ev = getenv("PT_BRUTE")) ptBrute = atoll(ev);
+#endif
+#endif
     while (true) {
         if ((iters & 255) == 0) {
 #ifdef FIXED_ITERS  // deterministic mode (M7): fixed iteration budget, output independent of speed
@@ -1224,6 +1384,12 @@ vector<int> anneal(const vector<int> &start) {
         ++iters;
         Move m;
         sampleAny(R, m, cur);
+#if PT == 2
+        if (PTUSE(m) && !cur.validIv(m.i, m.j, m.k)) {
+            if (ptMove(cur, m.i, m.j, m.k, m.ru, T)) onAccept();
+            continue;
+        }
+#endif
         const ll dC = m.isSwap ? cur.swapDelta(m.i, m.k) : cur.delta(m.i, m.j, m.k);
         if (cur.cost + dC > B) {
             ++budgetRej;
@@ -1241,39 +1407,27 @@ vector<int> anneal(const vector<int> &start) {
             if ((double)m.ru * 0x1p-32 >= exp(df / T)) continue;
 #endif
         }
+#if PT == 2
+        if (m.isSwap ? !cur.swapValid(m.i, m.k) : PTUSE(m) ? !cur.validPrec(m.i, m.j, m.k) : !cur.valid(m.i, m.j, m.k)) {
+#else
         if (m.isSwap ? !cur.swapValid(m.i, m.k) : !cur.valid(m.i, m.j, m.k)) {
+#endif
             ++validRej;
 #ifdef LOCAL
             if (m.isSwap) ++swapValidRej;
+#endif
+#if PT == 1
+            if (PTUSE(m) && !cur.validIv(m.i, m.j, m.k) && ptMove(cur, m.i, m.j, m.k, m.ru, T)) onAccept();
 #endif
             continue;
         }
         if (m.isSwap) cur.applySwap(m.i, m.k, dC);
         else cur.apply(m.i, m.j, m.k, dC);
         cur.Gm += dG, cur.Em += dE;
-        ++accepted;
 #ifdef LOCAL
         if (m.isSwap) ++swapAccepted;
 #endif
-        curF = fOf(cur.Gm, cur.Em, cur.cost);
-        if (curF > runBestF) runBestF = curF, lastImp = frac;
-        if (curF > bestF) {
-            bestF = curF;
-            best = cur.perm;
-            ++improvedBest;
-        }
-#ifdef LOCAL
-        if (checkEvery > 0 && iters % checkEvery == 0) checkSA(cur, "stress");
-#endif
-        if (accepted >= nextResync) {
-            nextResync += RESYNC;
-#ifdef LOCAL
-            checkSA(cur, "resync");
-#endif
-            cur.cost = costOf(cur.perm);
-            cur.recomputeGE();
-            curF = fOf(cur.Gm, cur.Em, cur.cost);
-        }
+        onAccept();
     }
     checkSA(cur, "end");
 #if POLISH
@@ -1302,6 +1456,11 @@ vector<int> anneal(const vector<int> &start) {
             << "SA: start f " << startF << " best f " << bestF << " final f "
             << curF << " time " << tStart << " -> " << elapsed() << " (" << iters / max(1e-9, elapsed() - tStart)
             << " it/s)  checkFailures " << saCheckFailures << "  restarts " << restarts << "\n";
+#if PT
+        cerr << "PT: tried " << ptC[0] << " noop " << ptC[1] << " ivRej " << ptC[2] << " budgetRej " << ptC[3]
+            << " metroRej " << ptC[4] << " precRej " << ptC[5] << " accepted " << ptC[6] << " meanFixed "
+            << (double)ptFix / max(1LL, ptC[6]) << " meanRange " << (double)ptLen / max(1LL, ptC[6]) << "\n";
+#endif
     }
 #endif
     return best;
