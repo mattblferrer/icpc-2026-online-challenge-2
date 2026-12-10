@@ -44,8 +44,7 @@ struct Reader {
         while (buf[p] >= '0' && buf[p] <= '9') v = v * 10 + (buf[p++] - '0');
         return neg ? -v : v;
     }
-    // Real with at most 3 decimals (statement guarantee) -> exact value in thousandths.
-    // Digits past the third decimal are ignored (they cannot occur in valid input).
+    // Real with ≤ 3 decimals (statement) -> exact thousandths.
     ll readMilli() {
         skip();
         ll ip = 0;
@@ -65,9 +64,7 @@ struct Reader {
 };
 
 // ----
-// Instance (0-indexed agents). Reals are stored exactly as integer thousandths,
-// so G and E sums are exact integers (no floating drift in incremental deltas).
-// ----
+// Instance (0-indexed agents). Reals as exact integer thousandths: G and E sums are exact.
 int N;
 ll L0, B;
 vector<ll> Qm;               // Q_i * 1000
@@ -79,8 +76,7 @@ vector<int> eu, ev;          // precedence edges eu[k] -> ev[k]
 vector<vector<int>> preds, succs;
 vector<int> lo, hi;          // original intervals, 1-based positions as in the input
 
-// S <= 100000 thousandths needs 17 bits and R <= 1000 needs 10, so both fit in one int32
-// (max 100000·8192 + 1000 < 2^31): one load per edge lookup and half the cache footprint.
+// S ≤ 100000 (17 bits) and R ≤ 1000 (10 bits) share one int32: one load per edge lookup.
 const int SR_SHIFT = 13, SR_MASK = (1 << SR_SHIFT) - 1;
 inline int SRv(int a, int b) { return SRm[a * N + b]; }
 inline int S(int a, int b) { return SRv(a, b) >> SR_SHIFT; }
@@ -117,9 +113,7 @@ void readInput() {
 }
 
 // ----
-// Full evaluation, mirroring files/local_scorer.cpp (same check order, exact
-// long long cost, `cost > B` is invalid, same points formula in long double).
-// ----
+// Full evaluation, mirroring files/local_scorer.cpp (check order, exact cost, points formula).
 struct Eval {
     bool valid = false;
     const char *reason = "";
@@ -128,8 +122,7 @@ struct Eval {
     ld points = 0;
 };
 
-// Log-objective f = ln(Q+G) - Cost/B - 0.002*E (PLAN §1, IM-1). Monotone in points
-// whenever Q+G > 0.
+// f = ln(Q+G) - Cost/B - 0.002*E (PLAN §1, IM-1), monotone in points if Q+G > 0.
 inline double logObjective(ll Gm, ll Em, ll cost) {
     return log((double)(QsumM + Gm) * 1e-3) - (double)cost / (double)B - 0.002 * 1e-3 * (double)Em;
 }
@@ -193,7 +186,7 @@ inline double elapsed() { return chrono::duration<double>(chrono::steady_clock::
 #ifndef TLIM
 #define TLIM 4.7
 #endif
-const double TIME_LIMIT = TLIM;  // search stop (IM-11, 4.7 s since U-12); -DTLIM=... only for local long-run references
+const double TIME_LIMIT = TLIM;  // search stop (4.7 s, U-12)
 mt19937_64 rng(20261210);  // fixed seed: runs are reproducible
 
 ll costOf(const vector<int> &perm) {
@@ -203,9 +196,7 @@ ll costOf(const vector<int> &perm) {
 }
 
 // ----
-// Interval tightening (PLAN §2). tl/tr are 1-based like the input. Every valid
-// order satisfies them, so they never remove a valid order.
-// ----
+// Interval tightening (PLAN §2), 1-based; every valid order satisfies tl/tr.
 vector<int> tl, tr, topo;
 vector<bitset<500>> anc, desc_;  // ancestors / descendants (kept for the construction, M11e)
 bool tightOk = false;
@@ -247,9 +238,7 @@ bool tightenIntervals() {
 }
 
 // ----
-// EDF with modified release dates/deadlines (IM-5): among available agents pick the smallest
-// tr (exact for unit jobs); ties by the Smith key O/pin, then id.
-// ----
+// EDF with modified windows (IM-5): smallest tr (exact for unit jobs), then Smith key, then id.
 vector<double> skey;  // Smith key O/pin, optionally perturbed for restarts
 
 inline bool edfBefore(int a, int b) {  // true if a has higher EDF priority than b
@@ -258,9 +247,7 @@ inline bool edfBefore(int a, int b) {  // true if a has higher EDF priority than
     return a < b;
 }
 
-// Completes a partial order whose next free position is k0 (1-based). placed[v]
-// marks agents already placed; rem[v] is v's number of unplaced predecessors.
-// Returns false if EDF gets stuck, i.e. no feasible completion exists.
+// EDF completion from position k0 (1-based); rem[v] = unplaced predecessors. False: infeasible.
 bool edfComplete(int k0, const vector<char> &placed, const vector<int> &rem, vector<int> *out) {
     static vector<int> cnt;
     cnt = rem;
@@ -291,9 +278,7 @@ void setSmithKeys(double noise) {
     }
 }
 
-// Greedy construction (PLAN §3): at each position prefer the available agent with
-// the best Smith key, but only if EDF can still complete the rest; otherwise take
-// the EDF choice, which always keeps a feasible state feasible.
+// Greedy (PLAN §3): the best Smith key if EDF can still complete the rest, else the EDF pick.
 vector<int> greedyConstruct() {
     const int CAP = 8;  // Smith candidates tried per position before falling back to EDF
     vector<char> placed(N, 0);
@@ -347,7 +332,6 @@ vector<int> greedyConstruct() {
 // ----
 // Cost-only local search (IM-10): exchange A = perm[i..j], B = perm[j+1..k];
 // ΔCost = ΣO(B)·Σpin(A) − ΣO(A)·Σpin(B). Valid iff windows hold and no edge A → B.
-// ----
 struct CostLS {
     vector<int> perm, pos;
     vector<ll> PO, PP;  // PO[p] = Σ O over positions < p; PP likewise for pin
@@ -403,9 +387,7 @@ struct CostLS {
         cost += d;
     }
 
-    // Position swap of x = perm[p] and y = perm[q], p < q; the middle stays put, so
-    // agents can cross elements pinned by narrow intervals. Pairs (x,m), (m,y) and
-    // (x,y) flip, giving an O(1) delta:
+    // Swap of x = perm[p], y = perm[q], p < q; the middle stays put (crosses pinned agents):
     //   ΔCost = (pin_x − pin_y)·ΣO(mid) + (O_y − O_x)·Σpin(mid) + O_y·pin_x − O_x·pin_y
     ll swapDelta(int p, int q) const {
         int x = perm[p], y = perm[q];
@@ -427,9 +409,8 @@ struct CostLS {
         cost += d;
     }
 
-    // First-improvement descent over moves where one block has length <= L and the
-    // other is any length. Validity is checked incrementally while the long block
-    // grows, breaking as soon as it can no longer become valid.
+    // First-improvement descent: one block of length ≤ L, the other any length (validity
+    // checked incrementally as it grows).
     bool descend(int L, double deadline) {
         bool any = false, improved = true;
         while (improved && elapsed() < deadline) {
@@ -522,8 +503,7 @@ struct CostLS {
 };
 
 #ifdef LOCAL
-// Debug check (CLAUDE.md): incremental state must match a full recomputation, and the
-// order must satisfy precedence and intervals (only the budget may still fail).
+// Debug check: incremental state = full recomputation; precedence and intervals hold.
 void checkState(const CostLS &s, const char *where) {
     Eval e = fullEval(s.perm);
     bool okStruct = e.valid || string(e.reason) == "token-cost budget exceeded";
@@ -539,8 +519,7 @@ void checkState(const CostLS &s, const char *where) {
 inline void checkState(const CostLS &, const char *) {}
 #endif
 
-// Valid start: tightening, greedy Smith/EDF, cost descent, then ILS while Cost > B.
-// Returns the lowest-cost order found (checked by the caller).
+// Valid start: tightening, greedy Smith/EDF, cost descent, ILS while Cost > B (lowest cost).
 vector<int> buildInitial() {
     if (!(tightOk = tightenIntervals())) {
 #ifdef LOCAL
@@ -598,9 +577,7 @@ vector<int> buildInitial() {
 }
 
 // ----
-// SA on f = ln(Q+G) − Cost/B − 0.002·E (PLAN §4, IM-1/2/10); the state is always valid.
-// Moves: block exchange (i, j, k) and position swap (p, q), q − p ≥ 2 (F-10). Gm/Em exact.
-// ----
+// SA on f (PLAN §4), always valid: block exchange (i, j, k), position swap (p, q), q − p ≥ 2.
 struct SAState: CostLS {
     ll Gm = 0, Em = 0;
 
@@ -660,8 +637,7 @@ inline double lnQG(ll qgM) { return qgM > 0 ? log((double)qgM * 1e-3) : LN_ZERO;
 inline double fOf(ll Gm, ll Em, ll cost) {
     return lnQG(QsumM + Gm) - (double)cost / (double)B - 0.002e-3 * (double)Em;
 }
-// Exact Δf of a move from the current integer state. The gain term uses log1p for
-// precision; Q+G hitting or leaving 0 is handled without ln(0).
+// Exact Δf from the integer state (log1p; Q+G reaching or leaving 0 without ln(0)).
 inline double deltaF(ll qgM, ll dG, ll dE, ll dC) {
     double dg;
     if (dG == 0) dg = 0;
@@ -738,14 +714,12 @@ struct FastRng {  // xorshift64*: much cheaper than mt19937_64 in the SA inner l
 #endif
 const uint32_t SWAP_PCT = SWAP_PCT_V;  // % of SA moves that are position swaps (E-8)
 
-// 16-bit fields of a 64-bit draw (M9a): fld(w, f) = field f; scale16(u, n) maps it to [0, n)
-// (bias ≤ n/65536); P(u < pct16(p)) = p%.
+// 16-bit fields of a 64-bit draw (M9a); scale16(u, n) in [0, n); P(u < pct16(p)) = p%.
 inline uint32_t fld(uint64_t w, int f) { return (uint32_t)(w >> (16 * f)) & 0xFFFFu; }
 inline int scale16(uint32_t u, uint32_t n) { return (int)((u * n) >> 16); }
 constexpr uint32_t pct16(uint32_t p) { return (p << 16) / 100; }
 
-// Block length from fields u (tier) and v (offset): 1 (15%), 2..4 (20%), 5..12 (30%),
-// 13..LMAX (35%); mix tuned in E-13/E-16.
+// Block length: 1 (15%), 2..4 (20%), 5..12 (30%), 13..LMAX (35%) (E-13/E-16).
 inline int lenOf(uint32_t u, uint32_t v) {
     if (u < pct16(L1)) return 1;
     if (u < pct16(L2)) return 2 + scale16(v, 3);   // 2..4
@@ -753,8 +727,7 @@ inline int lenOf(uint32_t u, uint32_t v) {
     return 13 + scale16(v, LMAX - 12);             // 13..LMAX
 }
 
-// Swap distance d = q − p ≥ 2 from fields u (tier) and v (offset): short-biased (apply
-// costs O(d)), occasionally long so agents can cross long pinned stretches (F-10).
+// Swap distance d = q − p ≥ 2: short-biased, sometimes long to cross pinned stretches (F-10).
 inline int distOf(uint32_t u, uint32_t v) {
     if (u < pct16(D1)) return 2 + scale16(v, 3);    // 2..4
     if (u < pct16(D2)) return 5 + scale16(v, 12);   // 5..16
@@ -762,17 +735,14 @@ inline int distOf(uint32_t u, uint32_t v) {
     return 65 + scale16(v, 436);                    // 65..500
 }
 
-// SA move: block exchange (i, j, k) or, if isSwap, position swap (i, k), k − i ≥ 2;
-// ru = uniform 32 bits for the Metropolis test.
+// SA move: block exchange (i, j, k) or swap (i, k); ru = 32 bits for the Metropolis test.
 struct Move {
     bool isSwap;
     int i, j, k;
     uint32_t ru;
 };
 // ----
-// Candidate-edge moves (M6): a block exchange or swap that creates an edge (a, b) from a
-// top-K list by w(a, b) = S − λR, λ = 0.002·(Q+G). Deltas, validity and apply are shared.
-// ----
+// Candidate-edge moves (M6): exchange or swap creating a top-K edge by w = S − λR.
 #ifndef TGT_PCT_V
 #define TGT_PCT_V 50
 #endif
@@ -809,8 +779,7 @@ void buildCandidates(double qgReal) {
     }
 }
 
-// Samples a move that makes b follow a, (a, b) from the candidate lists; false if adjacent
-// or no triple fits. Fields 1-3 of w (field 3: bit 15 list, bit 14 side, bits 0-13 swap/block).
+// Samples a move that makes b follow a, (a, b) a candidate edge; false if none fits.
 inline bool sampleTargeted(FastRng &r, uint64_t w, const CostLS &st, Move &m) {
     int a, b;
     const int x = scale16(fld(w, 1), (uint32_t)N), t = scale16(fld(w, 2), (uint32_t)candK);
@@ -850,8 +819,7 @@ inline bool sampleTargeted(FastRng &r, uint64_t w, const CostLS &st, Move &m) {
     return true;
 }
 
-// Move type from field 0: u < thTgt candidate edge, < thSwap swap, else block exchange;
-// after a failed candidate move a fresh draw picks a swap if u < thSwapFb.
+// Move type: u < thTgt candidate edge, < thSwap swap, else block (fallback: u < thSwapFb).
 uint32_t thTgt = 0, thSwap = 0, thSwapFb = 0;
 void setMoveMix() {
     thTgt = (candK > 0 && N >= 4) ? pct16(TGT_PCT) : 0;
@@ -908,9 +876,7 @@ void checkSA(const SAState &s, const char *where) {
 inline void checkSA(const SAState &, const char *) {}
 #endif
 
-// Restart on stagnation (M9c, IM-36): if the run's best f has not improved for RS_STAG of the
-// run and > RS_MINLEFT is left, restart (mode 0: SA start; 1: best + RS_KICK random moves) with
-// T0·RS_T → T_END over the rest. The global best is kept.
+// Restart on stagnation (M9c, IM-36): from SA start (0) or best + RS_KICK moves (1).
 #ifndef RS_STAG
 #define RS_STAG 0.25  // 0 = off (M9c, E-47)
 #endif
@@ -927,7 +893,7 @@ inline void checkSA(const SAState &, const char *) {}
 #define RS_T 1.0
 #endif
 
-// Applies up to `moves` random valid, within-budget moves regardless of Δf (restart kick).
+// Up to `moves` random valid moves (restart kick).
 void randomWalk(SAState &s, FastRng &r, int moves) {
     for (int m = 0, tries = 0; m < moves && tries < 200 * moves; ++tries) {
         Move mv;
@@ -951,12 +917,7 @@ void randomWalk(SAState &s, FastRng &r, int moves) {
 }
 
 // ----
-// End-game polish (M10b, IM-40): descent with valid, within-budget moves of exact Δf > 1e-12:
-// block exchanges A = perm[i..j], B = perm[j+1..k] (a = perm[i−1], x1 = perm[i], xe = perm[j],
-// y1 = perm[j+1], ye = perm[k], c = perm[k+1]) where two of the new edges a→y1, ye→x1, xe→c
-// are candidate edges, and swaps making a candidate edge adjacent. POLISH_STRAT 0: first
-// improvement per row, 1: best of the row. Sweeps until one applies nothing.
-// ----
+// End-game polish (M10b, IM-40): descent with exchanges and swaps creating candidate edges.
 #ifndef POLISH
 #define POLISH 1
 #endif
@@ -1101,20 +1062,20 @@ vector<int> polishOrder(const vector<int> &start, double deadline) {
 #endif
 
 // ----
-// M11e (U-16, IM-48): AP-guided beam construction, port of tools/r3/construct.cpp (IM-47).
-// AP on arcs w = S − λR, λ = 0.002(Q+G), twice (node N = path ends; arcs that break
-// precedence or windows are forbidden). Beam over positions: children = the forced agent, else
-// the K smallest rc(last, ·) plus the EDF pick; score = Σrc/(1000(Q+G)) + κ·LB/B, LB = exact
-// prefix cost + Smith bound on the rest (pruned if > B); Zobrist dedup; EDF completion check.
-// ----
+// AP-guided beam construction (M11e, IM-48; M12e fast exact rewrite, IM-51). AP reduced costs
+// rc on arcs S − λR; children: forced agent, else the K smallest rc(last, ·) plus the EDF pick;
+// score = Σrc/(1000(Q+G)) + κ·LB/B (LB: prefix cost + Smith bound, pruned > B).
 #ifndef CONS
 #define CONS 1
 #endif
 #ifndef CONS_W
-#define CONS_W 64  // width at N = 500, ×(500/N)², ≤ 256
+#define CONS_W 2048  // width at N = 500, ×(500/N)², ≤ CONS_WMAX (M11e: 64, 256)
+#endif
+#ifndef CONS_WMAX
+#define CONS_WMAX 8192
 #endif
 #ifndef CONS_T
-#define CONS_T 0.6  // s; then width 1 (not under FIXED_ITERS)
+#define CONS_T 0.6  // s: construction budget, sets the width (not under FIXED_ITERS)
 #endif
 #ifndef CONS_K
 #define CONS_K 8
@@ -1123,41 +1084,17 @@ vector<int> polishOrder(const vector<int> &start, double deadline) {
 #define CONS_KAPPA 1.0
 #endif
 #ifndef CONS_SW
-#define CONS_SW 0  // 1: SA switches to the construction at frac CONS_SWF, T × CONS_TM (IM-48)
+#define CONS_SW 1  // 1: SA switches to the construction at frac CONS_SWF, T × CONS_TM (IM-48)
 #endif
 #ifndef CONS_SWF
 #define CONS_SWF 0.8
 #endif
 #ifndef CONS_TM
-#define CONS_TM 0.01
+#define CONS_TM 0.1
 #endif
 double consRes = 0;   // extra SA stop reserve: polish of the construction
 vector<int> consOrd;  // valid construction or empty
 #if CONS
-// EDF feasibility with buckets, O(N + M): same answer as edfComplete (ties don't change it).
-vector<int> ebR, ebW, enx, ecnt;
-bool edfFeas(int k0, const vector<char> &placed, const vector<int> &rem) {
-    ecnt = rem, ebR.assign(N + 2, -1), ebW.assign(N + 2, -1), enx.resize(N);
-    int p = N + 1;
-    auto rdy = [&](int v) { enx[v] = ebR[tr[v]], ebR[tr[v]] = v, p = min(p, tr[v]); };
-    auto add = [&](int v, int t) {
-        if (tl[v] <= t) rdy(v);
-        else enx[v] = ebW[tl[v]], ebW[tl[v]] = v;
-        };
-    for (int v = 0; v < N; ++v)
-        if (!placed[v] && !ecnt[v]) add(v, k0);
-    for (int t = k0; t <= N; ++t) {
-        for (int v = ebW[t], nx; v >= 0; v = nx) nx = enx[v], rdy(v);
-        while (p <= N && ebR[p] < 0) ++p;
-        if (p < t || p > N) return false;
-        int v = ebR[p];
-        ebR[p] = enx[v];
-        for (int s : succs[v])
-            if (--ecnt[s] == 0) add(s, t + 1);
-    }
-    return true;
-}
-
 // e-maxx Hungarian: min Σ A over an n×n assignment, su = row → column; A becomes the reduced costs.
 void hungarian(int n, vector<double> &A, vector<int> &su) {
     vector<double> u(n + 1), v(n + 1), mv(n + 1);
@@ -1195,7 +1132,7 @@ void hungarian(int n, vector<double> &A, vector<int> &su) {
 }
 
 vector<int> construct() {
-    const double tCap = elapsed() + CONS_T;
+    const double tEnd = elapsed() + CONS_T;
     const int n = N + 1;
     vector<char> al((size_t)n * n, 0);  // allowed arcs
     for (int u = 0; u < N; ++u)
@@ -1226,20 +1163,33 @@ vector<int> construct() {
     const double fG = 1.0 / (1000.0 * (Q + G));
     ll constC = 0, pu0 = 0, acc = 0;
     for (int v = 0; v < N; ++v) constC += L0 * pin[v] + pout[v] * O[v], pu0 += pin[v];
-    vector<int> so(N);  // Smith order
-    iota(so.begin(), so.end(), 0);
+    // Ranks: so = Smith order, eo = EDF order (by tr first). State sets are bitsets over ranks.
+    vector<int> so(N), eo(N), sr(N), er(N);
+    iota(so.begin(), so.end(), 0), iota(eo.begin(), eo.end(), 0);
     sort(so.begin(), so.end(), [](int a, int b) { ll x = O[a] * pin[b], y = O[b] * pin[a]; return x != y ? x < y : a < b; });
+    sort(eo.begin(), eo.end(), edfBefore);
+    for (int i = 0; i < N; ++i) sr[so[i]] = er[eo[i]] = i;
+    const int NW = (N + 63) >> 6, TR = min(N, 128);  // TR: sorted prefix kept per rc row
+    vector<int> po(N + 1);  // direct predecessors of v: EDF-rank bitset words pm[po[v] .. po[v+1])
+    vector<pair<int, uint64_t>> pm;
+    vector<ll> Os(N), Ps(N);  // O, pin by Smith rank
+    for (int v = 0; v < N; ++v) {
+        uint64_t m[8] = {};
+        for (int u : preds[v]) m[er[u] >> 6] |= 1ULL << (er[u] & 63);
+        for (int w = 0; w < NW; ++w)
+            if (m[w]) pm.push_back({w, m[w]});
+        po[v + 1] = (int)pm.size(), Os[sr[v]] = O[v], Ps[sr[v]] = pin[v];
+    }
     mt19937_64 zr(12345);
     vector<uint64_t> zb(N), zl(N);
     for (int i = 0; i < N; ++i) zb[i] = zr(), zl[i] = zr();
     struct St {
-        vector<int> perm, rem;
-        vector<char> placed;
-        int last;
-        double reg;
+        uint64_t ue[8], us[8];  // unplaced: EDF rank, Smith rank
+        ll cO[8], cP[8];        // ΣO, Σpin of the unplaced per 64-block of Smith ranks
+        int last, nd;           // nd: node of the perm tree
+        double reg, sc;
         ll cp, so, pu, sm;  // prefix cost − constC, ΣO placed, Σpin unplaced, Smith cost of the unplaced
         uint64_t h;
-        double sc;
     };
     struct Ch {
         double sc, reg;
@@ -1248,107 +1198,166 @@ vector<int> construct() {
         uint64_t key;
         bool edf;
     };
-    St s0{{}, vector<int>(N), vector<char>(N, 0), N, 0, 0, 0, pu0, 0, 0, 0};
-    for (int v = 0; v < N; ++v) s0.rem[v] = (int)preds[v].size();
+    struct Key {
+        double sc;
+        uint32_t t, i;  // t = parent << 9 | agent (tie-break)
+    };
+    vector<Key> ks;
+    St s0{};
+    s0.last = N, s0.nd = -1, s0.pu = pu0;
+    for (int i = 0; i < N; ++i) {
+        s0.ue[i >> 6] |= 1ULL << (i & 63), s0.us[i >> 6] |= 1ULL << (i & 63);
+        s0.cO[i >> 6] += O[so[i]], s0.cP[i >> 6] += pin[so[i]];
+    }
     for (int v : so) s0.sm += acc * pin[v], acc += O[v];
-    if (!edfFeas(1, s0.placed, s0.rem)) return {};
-    const int W0 = min(256, max(1, (int)(CONS_W * 250000.0 / ((double)N * N))));
+    {
+        vector<int> rem(N);
+        for (int v = 0; v < N; ++v) rem[v] = (int)preds[v].size();
+        if (!edfComplete(1, vector<char>(N, 0), rem, nullptr)) return {};
+    }
+    vector<int> cand, ts, ix(N), rowT((size_t)n * TR), nv, np;  // nv/np: perm tree (agent, parent node)
+    for (int L = 0; L <= N; ++L) {  // rowT: the TR agents with smallest rc(L, ·), sorted
+        auto lt = [&](int a, int b) { double ra = rc(L, a), rb = rc(L, b); return ra != rb ? ra < rb : a < b; };
+        iota(ix.begin(), ix.end(), 0), nth_element(ix.begin(), ix.begin() + TR - 1, ix.end(), lt);
+        sort(ix.begin(), ix.begin() + TR, lt), copy(ix.begin(), ix.begin() + TR, rowT.begin() + (size_t)L * TR);
+    }
+    const int W0 = min(CONS_WMAX, max(1, (int)(CONS_W * 250000.0 / ((double)N * N))));
     int Wb = W0;
     vector<St> beam{s0}, nb;
     vector<Ch> ch;
-    vector<ll> preO(N), sufP(N);
-    vector<int> avail, cand;
-    unordered_set<uint64_t> seen;
+    const double tb = elapsed();
+    double done = 0;  // parents expanded so far
+    [[maybe_unused]] int wmin = W0;
+    int HB = 4;
+    while ((1 << HB) < 4 * W0) ++HB;
+    vector<uint64_t> hk(1 << HB);
+    vector<int> hs(1 << HB, 0);
+    int stamp = 0;
     for (int k = 1; k <= N; ++k) {
 #ifndef FIXED_ITERS
-        if (Wb > 1 && elapsed() > tCap) Wb = 1;
+        // Width from the time left at the measured time per parent (fixed under FIXED_ITERS).
+        if (done >= 64) {
+            const double t = elapsed();
+            Wb = (int)max(1.0, min((double)W0, (tEnd - t) * done / ((t - tb) * (N - k + 1))));
+        }
+#ifdef LOCAL
+        wmin = min(wmin, Wb);
 #endif
-        ch.clear();
+#endif
+        done += beam.size();
+        ch.clear(), ks.clear();
         for (int pi = 0; pi < (int)beam.size(); ++pi) {
-            St &s = beam[pi];
-            avail.clear();
-            int forced = -1, nf = 0;
-            bool dead = false;
-            for (int v = 0; v < N; ++v)
-                if (!s.placed[v] && !s.rem[v] && tl[v] <= k) {
-                    dead |= tr[v] < k;
-                    if (tr[v] == k) forced = v, ++nf;
-                    avail.push_back(v);
+            const St &s = beam[pi];
+            auto av = [&](int v) {  // available: unplaced, released, predecessors placed
+                if (!(s.ue[er[v] >> 6] >> (er[v] & 63) & 1) || tl[v] > k) return false;
+                for (int j = po[v]; j < po[v + 1]; ++j)
+                    if (pm[j].second & s.ue[pm[j].first]) return false;
+                return true;
+            };
+            // A feasible state (all are, see ts) has no dead or doubly forced agent: e = EDF pick.
+            int e = -1;
+            for (int w = 0; w < NW && e < 0; ++w)
+                for (uint64_t x = s.ue[w]; x; x &= x - 1) {
+                    int a = eo[w * 64 + __builtin_ctzll(x)];
+                    if (av(a)) { e = a; break; }
                 }
-            if (dead || nf >= 2 || avail.empty()) continue;
-            int e = avail[0];
-            for (int v : avail)
-                if (edfBefore(v, e)) e = v;
-            cand.assign(1, forced);
-            if (forced < 0) {
-                const int kk = min((int)avail.size(), CONS_K);
-                partial_sort(avail.begin(), avail.begin() + kk, avail.end(), [&](int a, int b) {
-                    double ra = rc(s.last, a), rb = rc(s.last, b);
-                    return ra != rb ? ra < rb : a < b;
-                    });
-                cand.assign(avail.begin(), avail.begin() + kk);
+            if (e < 0) continue;
+            cand.assign(1, e);
+            if (tr[e] > k) {
+                cand.clear();
+                const int L = s.last;
+                const bool row = N - k + 1 > 2 * CONS_K * N / TR;  // else few unplaced: scan them all
+                for (int i = 0; i < TR && (int)cand.size() < CONS_K && row; ++i)
+                    if (av(rowT[(size_t)L * TR + i])) cand.push_back(rowT[(size_t)L * TR + i]);
+                if ((int)cand.size() < CONS_K && (TR < N || !row)) {  // all available agents
+                    cand.clear();
+                    for (int w = 0; w < NW; ++w)
+                        for (uint64_t x = s.ue[w]; x; x &= x - 1)
+                            if (av(eo[w * 64 + __builtin_ctzll(x)])) cand.push_back(eo[w * 64 + __builtin_ctzll(x)]);
+                    const int kk = min((int)cand.size(), CONS_K);
+                    partial_sort(cand.begin(), cand.begin() + kk, cand.end(), [&](int a, int b) {
+                        double ra = rc(L, a), rb = rc(L, b);
+                        return ra != rb ? ra < rb : a < b;
+                        });
+                    cand.resize(kk);
+                }
                 if (find(cand.begin(), cand.end(), e) == cand.end()) cand.push_back(e);
             }
-            ll aO = 0, aP = 0;
-            for (int v : so)
-                if (!s.placed[v]) preO[v] = aO, sufP[v] = s.pu - aP - pin[v], aO += O[v], aP += pin[v];
             for (int v : cand) {
+                const int r = sr[v], cw = r >> 6;
+                ll aO = 0, aP = 0;
+                for (int c = 0; c < cw; ++c) aO += s.cO[c], aP += s.cP[c];
+                for (uint64_t x = s.us[cw] & ((1ULL << (r & 63)) - 1); x; x &= x - 1)
+                    aO += Os[cw * 64 + __builtin_ctzll(x)], aP += Ps[cw * 64 + __builtin_ctzll(x)];
                 Ch c;
                 c.par = pi, c.v = v;
                 c.reg = s.reg + rc(s.last, v) + (k == N ? rc(v, N) : 0.0);
                 c.cp = s.cp + s.so * pin[v];
-                c.sm = s.sm - pin[v] * preO[v] - O[v] * sufP[v];
+                c.sm = s.sm - pin[v] * aO - O[v] * (s.pu - aP - pin[v]);
                 const ll lb = constC + c.cp + (s.so + O[v]) * (s.pu - pin[v]) + c.sm;
                 if (lb > B) continue;  // budget pruning
                 c.sc = c.reg * fG + CONS_KAPPA * (double)lb / (double)B;
                 c.key = (s.h ^ zb[v]) ^ zl[v], c.edf = v == e;
-                ch.push_back(c);
+                ks.push_back({c.sc, (uint32_t)pi << 9 | v, (uint32_t)ch.size()}), ch.push_back(c);
             }
         }
-        sort(ch.begin(), ch.end(), [](const Ch &a, const Ch &b) {
-            return a.sc != b.sc ? a.sc < b.sc : a.par != b.par ? a.par < b.par : a.v < b.v;
-            });
-        nb.clear(), seen.clear();
-        for (const Ch &c : ch) {
-            if ((int)nb.size() >= Wb) break;
-            if (seen.count(c.key)) continue;
-            St &p = beam[c.par];
-            if (!c.edf) {
-                p.placed[c.v] = 1;
-                for (int x : succs[c.v]) --p.rem[x];
-                bool ok = edfFeas(k + 1, p.placed, p.rem);
-                p.placed[c.v] = 0;
-                for (int x : succs[c.v]) ++p.rem[x];
-                if (!ok) continue;
+        // Admit in (score, parent, agent) order: sort only the chunk in use.
+        auto lt = [](const Key &a, const Key &b) { return a.sc != b.sc ? a.sc < b.sc : a.t < b.t; };
+        nb.clear(), ts.assign(beam.size(), -1), ++stamp;
+        for (size_t i = 0, d = 0; i < ks.size() && (int)nb.size() < Wb; ++i) {
+            if (i == d) {
+                d = min(ks.size(), i + (Wb - nb.size()) * 5 / 4 + 16);
+                if (d < ks.size()) nth_element(ks.begin() + i, ks.begin() + d - 1, ks.end(), lt);
+                sort(ks.begin() + i, ks.begin() + d, lt);
             }
-            seen.insert(c.key);
+            const Ch &c = ch[ks[i].i];
+            size_t hi = (c.key * 0x9E3779B97F4A7C15ULL) >> (64 - HB);
+            while (hs[hi] == stamp && hk[hi] != c.key) hi = (hi + 1) & ((1 << HB) - 1);
+            if (hs[hi] == stamp) continue;  // duplicate (placed set, last)
+            const St &p = beam[c.par];
+            if (!c.edf) {
+                // Exact feasibility (Hall, unit jobs): placing v at k keeps p completable iff
+                // tr[v] ≤ T*, the first deadline b ≥ k with #{unplaced: tr ≤ b} = b − k + 1.
+                int &t = ts[c.par];
+                if (t < 0) {
+                    int q = k;
+                    for (int w = 0; w < NW && t < 0; ++w)
+                        for (uint64_t x = p.ue[w]; x; x &= x - 1, ++q) {
+                            int b = tr[eo[w * 64 + __builtin_ctzll(x)]];
+                            if (b == q || b == N) { t = b; break; }
+                        }
+                }
+                if (tr[c.v] > t) continue;
+            }
+            hs[hi] = stamp, hk[hi] = c.key;
             St t = p;
-            t.perm.push_back(c.v), t.placed[c.v] = 1;
-            for (int x : succs[c.v]) --t.rem[x];
+            const int r = sr[c.v];
+            t.ue[er[c.v] >> 6] &= ~(1ULL << (er[c.v] & 63)), t.us[r >> 6] &= ~(1ULL << (r & 63));
+            t.cO[r >> 6] -= O[c.v], t.cP[r >> 6] -= pin[c.v];
+            nv.push_back(c.v), np.push_back(p.nd), t.nd = (int)nv.size() - 1;
             t.last = c.v, t.reg = c.reg, t.cp = c.cp, t.sm = c.sm, t.sc = c.sc;
             t.so += O[c.v], t.pu -= pin[c.v], t.h ^= zb[c.v];
-            nb.push_back(move(t));
+            nb.push_back(t);
         }
         if (nb.empty()) return {};
         swap(beam, nb);
     }
-    int bi = 0, bp = -1;  // bi: lowest score (the prototype's pick); output: most points
-    ld bestP = -1;
-    for (int i = 0; i < (int)beam.size(); ++i) {
-        if (beam[i].sc < beam[bi].sc) bi = i;
-        Eval e = fullEval(beam[i].perm);
-        if (e.valid && e.points > bestP) bestP = e.points, bp = i;
+    ld bestP = -1;  // output: the final state with the most points
+    vector<int> perm(N), best;
+    for (const St &s : beam) {
+        for (int j = N - 1, d = s.nd; j >= 0; --j, d = np[d]) perm[j] = nv[d];
+        Eval e = fullEval(perm);
+        if (e.valid && e.points > bestP) bestP = e.points, best = perm;
     }
 #ifdef LOCAL
-    cerr << fixed << setprecision(6) << "construct: W " << W0 << (Wb < W0 ? " capped" : "") << " lowest-score pts "
-        << fullEval(beam[bi].perm).points << " best pts " << bestP << " states " << beam.size() << " t=" << elapsed() << "\n";
+    cerr << fixed << setprecision(6) << "construct: W " << W0 << " min " << wmin << " best pts " << bestP
+        << " states " << beam.size() << " t=" << elapsed() << "\n";
 #endif
-    return bp < 0 ? vector<int>() : beam[bp].perm;
+    return best;
 }
 #endif
 
-// Anneals from a valid start until TIME_LIMIT. Returns the best-f order seen (the start
-// itself if SA cannot run). The caller re-checks the result with fullEval.
+// SA from a valid start; returns the best-f order (the caller checks it with fullEval).
 vector<int> anneal(const vector<int> &start) {
     if (N < 2 || elapsed() >= TIME_LIMIT) return start;
     SAState cur;
@@ -1433,7 +1442,7 @@ vector<int> anneal(const vector<int> &start) {
     [[maybe_unused]] int restarts = 0;
     while (true) {
         if ((iters & 255) == 0) {
-#ifdef FIXED_ITERS  // deterministic mode (M7): fixed iteration budget, output independent of speed
+#ifdef FIXED_ITERS  // deterministic mode (M7)
             if (iters >= (long long)FIXED_ITERS) break;
             frac = (double)iters / (double)FIXED_ITERS;
 #else
@@ -1549,9 +1558,7 @@ vector<int> anneal(const vector<int> &start) {
 int main(int argc, char **argv) {
     readInput();
 
-    // Local check mode: `main ORDER_FILE < instance` evaluates the given order
-    // (1-based ids) with fullEval and prints scorer-style lines to stderr.
-    // The judge never passes arguments.
+    // `main ORDER_FILE < instance`: fullEval of the order, to stderr (the judge passes no args).
     if (argc >= 2) {
         ifstream f(argv[1]);
         vector<int> perm;
@@ -1574,8 +1581,7 @@ int main(int argc, char **argv) {
 #endif
     vector<int> sa = eInit.valid ? anneal(init) : init;
     Eval eSA = fullEval(sa);
-    // Hard rule (IM-7): print only an order checked by fullEval. Take the valid one with
-    // more points; if neither is valid, the initial (lowest-cost) order is the best we have.
+    // Hard rule (IM-7): print the valid checked order with the most points, else the initial.
     const vector<int> *out = (eSA.valid && (!eInit.valid || eSA.points >= eInit.points)) ? &sa : &init;
 #if CONS
     vector<int> cp = consOrd;  // the construction, polished (M11e)
