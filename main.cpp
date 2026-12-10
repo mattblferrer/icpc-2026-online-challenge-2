@@ -893,7 +893,10 @@ vector<int> anneal(const vector<int>& start) {
     cur.initSA(start);
     if (cur.cost > B || !fullEval(start).valid) return start;  // SA keeps Cost ≤ B: needs a valid start
     checkSA(cur, "start");
-    FastRng R(0x9E3779B97F4A7C15ULL);
+#ifndef SA_SEED
+#define SA_SEED 0x9E3779B97F4A7C15ULL
+#endif
+    FastRng R(SA_SEED);  // -DSA_SEED=... for seed-averaged screening (tools/sweep.py)
     if (TGT_PCT > 0) buildCandidates((double)(QsumM + cur.Gm) * 1e-3);
 
 #ifdef LOCAL
