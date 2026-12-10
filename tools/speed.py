@@ -20,10 +20,17 @@ DEFAULT = ["random_n500_s1000", "gain_n500_s1004", "mixed_n500_s1001", "heavy_n5
            "risk_n300_s1001", "cost_n500_s1001", "edge_n500_s1002"]
 
 
+CPU = None
+
+
 def run(exe, inst):
     t0 = time.perf_counter()
     with open(inst, "rb") as fi:
-        out = subprocess.run([exe], stdin=fi, capture_output=True).stdout
+        p = subprocess.Popen([exe], stdin=fi, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        if CPU is not None:  # pin: the bench machine has fast and slow core classes (F-18)
+            import psutil
+            psutil.Process(p.pid).cpu_affinity([CPU])
+        out = p.communicate()[0]
     return time.perf_counter() - t0, out
 
 
@@ -32,7 +39,10 @@ def main():
     ap.add_argument("bins", nargs="+", help="FIXED_ITERS binaries; the first is the reference")
     ap.add_argument("--reps", type=int, default=3)
     ap.add_argument("--files", nargs="*", help="instances (default: 7 tune tests, N = 300-500)")
+    ap.add_argument("--cpu", type=int, default=4, help="logical CPU to pin to (default 4, a Zen 5 core; -1 = no pin)")
     a = ap.parse_args()
+    global CPU
+    CPU = None if a.cpu < 0 else a.cpu
     files = a.files or [os.path.join(ROOT, "tests", "tune", t + ".in") for t in DEFAULT]
     files = [p for f in files for p in (sorted(glob.glob(f)) or [f])]
     bins = [os.path.abspath(b) for b in a.bins]
