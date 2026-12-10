@@ -27,7 +27,9 @@ bin/main tests/X.out < tests/X.in   # fullEval of a given order, printed to stde
 python tools/make_tests.py                 # (re)generate tests/tune and tests/holdout (deterministic)
 python tools/gen.py --family mixed --n 300 --seed 7 > tests/X.in
 python tools/bench.py                       # bin/main.exe on tests/tune (--set holdout, or explicit files)
-python tools/bench.py --ab bin/main_best.exe   # A/B: candidate bin/main.exe vs frozen best, same tests
+python tools/bench.py --ab bin/main_best.exe --pin 0,2,4,6   # timed A/B, pinned to the 4 fast Zen 5 cores (F-18)
+python tools/sweep.py base="" v1="-DFOO=1" --seeds 2   # deterministic parallel screen (FIXED_ITERS, 22 threads, IM-28)
+python tools/speed.py bin/fx_old.exe bin/fx_new.exe     # time FIXED_ITERS builds, flag output diffs (IM-27)
 g++ -O2 -std=c++17 -DTLIM=45 main.cpp -o bin/main_long45.exe   # long-run reference (bench with --timeout 70)
 ```
 
@@ -80,7 +82,7 @@ Move up a level if a step fails twice or touches the "Hard rules" above. Only su
 
 ## Working conventions
 
-- Judge a change by running `tools/bench.py` and comparing totals and per-family numbers. Don't judge a single test. Log the result in DECISIONS.md → Experiments, whether you keep or revert the change.
+- Judge a change by comparing totals and per-family numbers, never a single test. Screen variants with `tools/sweep.py` (deterministic, load-independent, all threads); confirm the winner with a pinned timed A/B (`bench.py --ab ... --pin 0,2,4,6`). Unpinned timed runs vary up to 3.5× in compute per test because of the two core classes (F-18). Log the result in DECISIONS.md → Experiments, whether you keep or revert the change.
 - Keep the incremental Δ computations consistent with `fullEval`. After changing a move, run a debug check that compares the incremental state to a full recomputation.
 - Ask the user before major direction changes, such as replacing SA or changing the objective formulation.
 
