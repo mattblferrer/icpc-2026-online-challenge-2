@@ -3,7 +3,11 @@
 
     python tools/gen.py --family F --n N --seed S > file.in
 
-Families: random cost gain risk heavy mixed edge.
+Families: random cost gain risk heavy mixed edge conflict (BENCH_FAMILIES, the tune/holdout
+families), plus free and light (IM-39): cost-flat, (almost) unconstrained instances in the
+F-23 regime. free: seed % 3 = 0 all O = 0, no precedence, all intervals [1, N]; 1 small O,
+few non-local edges, 95% full intervals; 2 O as random with B = 50 Cost(pi*), no precedence,
+full intervals. light: small O, 25-50% of N local edges, 90% full intervals, rest narrow.
 Deterministic in (family, n, seed). Stdlib only.
 Reals are built as integer thousandths and printed with <= 3 decimals.
 """
@@ -12,7 +16,8 @@ import math
 import random
 import sys
 
-FAMILIES = ["random", "cost", "gain", "risk", "heavy", "mixed", "edge", "conflict"]
+BENCH_FAMILIES = ["random", "cost", "gain", "risk", "heavy", "mixed", "edge", "conflict"]
+FAMILIES = BENCH_FAMILIES + ["free", "light"]
 MAXB = 10**15
 LAST_ORDER = []
 
@@ -78,6 +83,16 @@ def make_interval(rng, n, p, mode):
         if u < 0.85:
             return max(1, p - rng.randint(0, 3)), min(n, p + rng.randint(0, 3))
         return p, p
+    if mode == "full":
+        return 1, n
+    if mode == "free":  # 95% [1, N], else a wide random span
+        if rng.random() < 0.95:
+            return 1, n
+        return make_interval(rng, n, p, "wide")
+    if mode == "light":  # 90% [1, N], else narrow
+        if rng.random() < 0.9:
+            return 1, n
+        return make_interval(rng, n, p, "narrow")
     if mode == "medium":
         w = max(2, n // 6)
         return max(1, p - rng.randint(0, w)), min(n, p + rng.randint(0, w))
@@ -174,6 +189,32 @@ def generate(family, n, seed):
         m_target = rng.randint(0, n)
         mode = "wide"
         slack_milli = rng.choice([0, 2, 10])
+    elif family == "free":
+        free_case = seed % 3
+        pin = [rng.randint(1, 200) for _ in range(n)]
+        pout = [rng.randint(1, 200) for _ in range(n)]
+        order = list(range(n)); rng.shuffle(order)
+        m_target, mode, slack_milli = 0, "full", 1000
+        if free_case == 0:
+            O = [0] * n
+        elif free_case == 1:
+            O = [rng.randint(0, 20) for _ in range(n)]
+            L0 = loguni(rng, 20000, 200000)
+            m_target = rng.randint(0, n // 20)
+            local = 0.0
+            mode = "free"
+        else:
+            O = [rng.randint(0, 3000) for _ in range(n)]
+            slack_milli = 49000
+    elif family == "light":
+        O = [rng.randint(0, 20) for _ in range(n)]
+        pin = [rng.randint(1, 200) for _ in range(n)]
+        pout = [rng.randint(1, 200) for _ in range(n)]
+        L0 = loguni(rng, 20000, 200000)
+        order = list(range(n)); rng.shuffle(order)
+        m_target = rng.randint(n // 4, n // 2)
+        local = 0.5
+        mode = "light"
     elif family == "edge":
         O = [rng.randint(0, 3000) for _ in range(n)]
         pin = [rng.randint(1, 500) for _ in range(n)]
@@ -245,7 +286,7 @@ def build_matrices(rng, family, n, order):
             S[rho[k]][rho[k + 1]] = rng.randint(85000, 100000)
             R[rho[k]][rho[k + 1]] = rng.randint(0, 100)
         return S, R
-    if family in ("random", "cost", "edge", "heavy"):
+    if family in ("random", "cost", "edge", "heavy", "free", "light"):
         S = rand_mat(rng, n, 0, 100000)
         R = rand_mat(rng, n, 0, 1000)
         if family in ("cost", "heavy"):  # keep risk mild so cost/constraints dominate

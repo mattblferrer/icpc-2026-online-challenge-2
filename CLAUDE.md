@@ -24,7 +24,7 @@ g++ -O2 -std=c++17 files/local_scorer.cpp -o bin/local_scorer
 g++ -O2 -std=c++17 main.cpp -o bin/main
 bin/main < tests/X.in > tests/X.out && bin/local_scorer tests/X.in tests/X.out
 bin/main tests/X.out < tests/X.in   # fullEval of a given order, printed to stderr (IM-14)
-python tools/make_tests.py                 # (re)generate tests/tune and tests/holdout (deterministic); --set large -> tests/large (15 x N=500, IM-33)
+python tools/make_tests.py                 # (re)generate tests/tune and tests/holdout (deterministic); --set large -> tests/large (15 x N=500, IM-33); --set free -> tests/free (10 cost-flat, unconstrained tests, IM-39)
 python tools/gen.py --family mixed --n 300 --seed 7 > tests/X.in
 python tools/bench.py                       # bin/main.exe on tests/tune (--set holdout, or explicit files)
 python tools/bench.py --ab bin/main_best.exe --pin 0,2,4,6   # timed A/B, pinned to the 4 fast Zen 5 cores (F-18)

@@ -18,7 +18,7 @@ using ld = long double;
 struct Reader {
     vector<char> buf;
     size_t p = 0;
-    explicit Reader(FILE* f) {
+    explicit Reader(FILE *f) {
         size_t cap = 1 << 22, len = 0;
         buf.resize(cap);
         while (true) {
@@ -33,7 +33,7 @@ struct Reader {
     }
     void skip() {
         while (p < buf.size() && (buf[p] == ' ' || buf[p] == '\n' || buf[p] == '\r' || buf[p] == '\t' ||
-                                  buf[p] == '\v' || buf[p] == '\f'))
+            buf[p] == '\v' || buf[p] == '\f'))
             ++p;
     }
     ll readInt() {
@@ -122,7 +122,7 @@ void readInput() {
 // ---------------------------------------------------------------------------
 struct Eval {
     bool valid = false;
-    const char* reason = "";
+    const char *reason = "";
     ll cost = 0;
     ll Gm = 0, Em = 0;  // gain and risk in thousandths
     ld points = 0;
@@ -134,7 +134,7 @@ inline double logObjective(ll Gm, ll Em, ll cost) {
     return log((double)(QsumM + Gm) * 1e-3) - (double)cost / (double)B - 0.002 * 1e-3 * (double)Em;
 }
 
-Eval fullEval(const vector<int>& perm) {
+Eval fullEval(const vector<int> &perm) {
     Eval e;
     if ((int)perm.size() != N) return e.reason = "wrong length", e;
     vector<int> pos(N, -1);
@@ -164,17 +164,17 @@ Eval fullEval(const vector<int>& perm) {
     return e;
 }
 
-void printEval(const Eval& e, ostream& os) {
+void printEval(const Eval &e, ostream &os) {
     if (!e.valid) {
         os << "valid: no\nreason: " << e.reason << "\npoints: 0.0000000000\n";
         return;
     }
     os << "valid: yes\ncost: " << e.cost << " / " << B << "\n"
-       << fixed << setprecision(6) << "gain: " << (ld)e.Gm / 1000 << "\nrisk: " << (ld)e.Em / 1000 << "\n"
-       << setprecision(10) << "points: " << e.points << "\n";
+        << fixed << setprecision(6) << "gain: " << (ld)e.Gm / 1000 << "\nrisk: " << (ld)e.Em / 1000 << "\n"
+        << setprecision(10) << "points: " << e.points << "\n";
 }
 
-void printOrder(const vector<int>& perm) {
+void printOrder(const vector<int> &perm) {
     string s;
     s.reserve(N * 4);
     for (int k = 0; k < N; ++k) {
@@ -196,7 +196,7 @@ inline double elapsed() { return chrono::duration<double>(chrono::steady_clock::
 const double TIME_LIMIT = TLIM;  // search stop (IM-11, 4.7 s since U-12); -DTLIM=... only for local long-run references
 mt19937_64 rng(20261210);  // fixed seed: runs are reproducible
 
-ll costOf(const vector<int>& perm) {
+ll costOf(const vector<int> &perm) {
     ll context = L0, cost = 0;
     for (int a : perm) cost += pin[a] * context + pout[a] * O[a], context += O[a];
     return cost;
@@ -261,7 +261,7 @@ inline bool edfBefore(int a, int b) {  // true if a has higher EDF priority than
 // Completes a partial order whose next free position is k0 (1-based). placed[v]
 // marks agents already placed; rem[v] is v's number of unplaced predecessors.
 // Returns false if EDF gets stuck, i.e. no feasible completion exists.
-bool edfComplete(int k0, const vector<char>& placed, const vector<int>& rem, vector<int>* out) {
+bool edfComplete(int k0, const vector<char> &placed, const vector<int> &rem, vector<int> *out) {
     static vector<int> cnt;
     cnt = rem;
     auto rcmp = [](int a, int b) { return edfBefore(b, a); };
@@ -305,11 +305,11 @@ vector<int> greedyConstruct() {
     auto place = [&](int v) {
         placed[v] = 1;
         for (int s : succs[v]) --rem[s];
-    };
+        };
     auto unplace = [&](int v) {
         placed[v] = 0;
         for (int s : succs[v]) ++rem[s];
-    };
+        };
     for (int k = 1; k <= N; ++k) {
         cand.clear();
         for (int v : avail)
@@ -359,7 +359,7 @@ struct CostLS {
     vector<int> slR, slL;
     ll cost = 0;
 
-    void init(const vector<int>& p) {
+    void init(const vector<int> &p) {
         perm = p;
         pos.assign(N, 0);
         PO.assign(N + 1, 0), PP.assign(N + 1, 0);
@@ -392,7 +392,8 @@ struct CostLS {
             for (int p = i; p <= j; ++p)
                 for (int s : succs[perm[p]])
                     if (pos[s] > j && pos[s] <= k) return false;
-        } else {
+        }
+        else {
             for (int p = j + 1; p <= k; ++p)
                 for (int u : preds[perm[p]])
                     if (pos[u] >= i && pos[u] <= j) return false;
@@ -526,19 +527,19 @@ struct CostLS {
 #ifdef LOCAL
 // Debug check (CLAUDE.md): incremental state must match a full recomputation, and the
 // order must satisfy precedence and intervals (only the budget may still fail).
-void checkState(const CostLS& s, const char* where) {
+void checkState(const CostLS &s, const char *where) {
     Eval e = fullEval(s.perm);
     bool okStruct = e.valid || string(e.reason) == "token-cost budget exceeded";
     bool okPos = true;
     for (int p = 0; p < N; ++p)
         okPos &= s.pos[s.perm[p]] == p && s.PO[p + 1] == s.PO[p] + O[s.perm[p]] &&
-                 s.slR[p] == hi[s.perm[p]] - 1 - p && s.slL[p] == p - (lo[s.perm[p]] - 1);
+        s.slR[p] == hi[s.perm[p]] - 1 - p && s.slL[p] == p - (lo[s.perm[p]] - 1);
     if (!okStruct || !okPos || e.cost != s.cost)
         cerr << "STATE CHECK FAILED at " << where << ": " << e.reason << " cost " << s.cost << " vs " << e.cost
-             << (okPos ? "" : " pos/prefix mismatch") << "\n";
+        << (okPos ? "" : " pos/prefix mismatch") << "\n";
 }
 #else
-inline void checkState(const CostLS&, const char*) {}
+inline void checkState(const CostLS &, const char *) {}
 #endif
 
 // Builds a valid order: tightened intervals, greedy Smith/EDF construction, then
@@ -582,7 +583,8 @@ vector<int> buildInitial() {
             vector<int> p = greedyConstruct();
             if (p.empty()) continue;
             cur.init(p);
-        } else {
+        }
+        else {
             cur = best;
             cur.kick(2 + (int)(rng() % 6));
             checkState(cur, "kick");
@@ -594,7 +596,7 @@ vector<int> buildInitial() {
 #ifdef LOCAL
     cerr << "repair iterations " << ils << "\n";
     cerr << "repair cost " << best.cost << " / " << B << "  t=" << elapsed()
-         << (costOf(best.perm) == best.cost ? "" : "  COST DRIFT!") << "\n";
+        << (costOf(best.perm) == best.cost ? "" : "  COST DRIFT!") << "\n";
 #endif
     return best.perm;
 }
@@ -606,10 +608,10 @@ vector<int> buildInitial() {
 // of perm[p], perm[q] (q − p ≥ 2), which lets agents cross pinned elements (F-10).
 // Gm/Em are exact integer thousandths, so the incremental values can never drift from fullEval.
 // ---------------------------------------------------------------------------
-struct SAState : CostLS {
+struct SAState: CostLS {
     ll Gm = 0, Em = 0;
 
-    void initSA(const vector<int>& p) {
+    void initSA(const vector<int> &p) {
         init(p);
         recomputeGE();
     }
@@ -619,7 +621,7 @@ struct SAState : CostLS {
     }
     // ΔG and ΔE of the block exchange: edges (π[i−1],π[i]), (π[j],π[j+1]), (π[k],π[k+1])
     // become (π[i−1],π[j+1]), (π[k],π[i]), (π[j],π[k+1]); the outer ones only if they exist.
-    void deltaGE(int i, int j, int k, ll& dG, ll& dE) const {
+    void deltaGE(int i, int j, int k, ll &dG, ll &dE) const {
         const int a0 = perm[i], a1 = perm[j], b0 = perm[j + 1], b1 = perm[k];
         int p = SRv(b1, a0), m = SRv(a1, b0);  // one packed load per edge
         dG = (ll)(p >> SR_SHIFT) - (m >> SR_SHIFT);
@@ -641,7 +643,7 @@ struct SAState : CostLS {
     // (x,π[p+1]), (π[q−1],y), (y,π[q+1]) become (π[p−1],y), (y,π[p+1]), (π[q−1],x),
     // (x,π[q+1]); the outer ones only if they exist. For q − p = 2, π[p+1] = π[q−1] = m and
     // the inner edges (x,m), (m,y) become (y,m), (m,x): still the same four terms.
-    void swapDeltaGE(int p, int q, ll& dG, ll& dE) const {
+    void swapDeltaGE(int p, int q, ll &dG, ll &dE) const {
         const int x = perm[p], y = perm[q], u = perm[p + 1], v = perm[q - 1];
         int p1 = SRv(y, u), p2 = SRv(v, x), m1 = SRv(x, u), m2 = SRv(v, y);  // one load per edge
         dG = (ll)(p1 >> SR_SHIFT) + (p2 >> SR_SHIFT) - (m1 >> SR_SHIFT) - (m2 >> SR_SHIFT);
@@ -708,7 +710,7 @@ inline double fastExpNeg(double z) {
 
 struct FastRng {  // xorshift64*: much cheaper than mt19937_64 in the SA inner loop
     uint64_t s;
-    explicit FastRng(uint64_t seed) : s(seed ? seed : 88172645463325252ULL) {}
+    explicit FastRng(uint64_t seed): s(seed ? seed : 88172645463325252ULL) {}
     inline uint64_t next() {
         s ^= s >> 12, s ^= s << 25, s ^= s >> 27;
         return s * 2685821657736338717ULL;
@@ -829,7 +831,7 @@ void buildCandidates(double qgReal) {
 // Random bits: fields 1-3 of w (field 0 chose this move type), then a second draw w2.
 // Field 3 of w: bit 15 = successor or predecessor list, bit 14 = the side chosen below,
 // bits 0..13 = swap or block decision.
-inline bool sampleTargeted(FastRng& r, uint64_t w, const CostLS& st, Move& m) {
+inline bool sampleTargeted(FastRng &r, uint64_t w, const CostLS &st, Move &m) {
     int a, b;
     const int x = scale16(fld(w, 1), (uint32_t)N), t = scale16(fld(w, 2), (uint32_t)candK);
     const uint32_t g = fld(w, 3);
@@ -855,10 +857,12 @@ inline bool sampleTargeted(FastRng& r, uint64_t w, const CostLS& st, Move& m) {
     if (pb > pa + 1) {
         if (side) {  // move the block starting at b to right after a
             m.i = pa + 1, m.j = pb - 1, m.k = min(N - 1, pb + len - 1);
-        } else {     // move the block ending at a to right before b
+        }
+        else {     // move the block ending at a to right before b
             m.j = pa, m.k = pb - 1, m.i = max(0, pa - len + 1);
         }
-    } else {  // pb < pa: exchange [pb..j] and [j+1..pa] so a ends B and b starts A
+    }
+    else {  // pb < pa: exchange [pb..j] and [j+1..pa] so a ends B and b starts A
         m.i = pb, m.k = pa;
         if (side) m.j = min(pa - 1, pb + len - 1);  // b-block of length len moves after a
         else m.j = max(pb, pa - len);                // a-block of length len moves before b
@@ -876,14 +880,15 @@ void setMoveMix() {
     thSwap = thTgt + (uint32_t)(((uint64_t)(65536 - thTgt) * thSwapFb) >> 16);
 }
 
-inline void sampleAny(FastRng& r, Move& m, const CostLS& st) {
+inline void sampleAny(FastRng &r, Move &m, const CostLS &st) {
     uint64_t w = r.next();
     bool isSwap;
     if (fld(w, 0) < thTgt) {
         if (sampleTargeted(r, w, st, m)) return;
         w = r.next();
         isSwap = fld(w, 0) < thSwapFb;
-    } else {
+    }
+    else {
         isSwap = fld(w, 0) < thSwap;
     }
     const uint64_t w2 = r.next();
@@ -905,23 +910,23 @@ inline void sampleAny(FastRng& r, Move& m, const CostLS& st) {
 #ifdef LOCAL
 long long saCheckFailures = 0;
 // Debug check: the SA state must be fully valid and match a full recomputation.
-void checkSA(const SAState& s, const char* where) {
+void checkSA(const SAState &s, const char *where) {
     Eval e = fullEval(s.perm);
     bool okPos = (int)s.perm.size() == N && s.PO[0] == 0 && s.PP[0] == 0;
     for (int p = 0; p < N && okPos; ++p)
         okPos &= s.pos[s.perm[p]] == p && s.PO[p + 1] == s.PO[p] + O[s.perm[p]] &&
-                 s.PP[p + 1] == s.PP[p] + pin[s.perm[p]] && s.slR[p] == hi[s.perm[p]] - 1 - p &&
-                 s.slL[p] == p - (lo[s.perm[p]] - 1);
+        s.PP[p + 1] == s.PP[p] + pin[s.perm[p]] && s.slR[p] == hi[s.perm[p]] - 1 - p &&
+        s.slL[p] == p - (lo[s.perm[p]] - 1);
     bool okEval = e.valid && e.cost == s.cost && e.Gm == s.Gm && e.Em == s.Em;
     if (!okPos || !okEval) {
         ++saCheckFailures;
         cerr << "SA CHECK FAILED at " << where << ": " << (e.valid ? "valid" : e.reason) << " cost " << s.cost
-             << " vs " << e.cost << " G " << s.Gm << " vs " << e.Gm << " E " << s.Em << " vs " << e.Em
-             << (okPos ? "" : " pos/prefix mismatch") << "\n";
+            << " vs " << e.cost << " G " << s.Gm << " vs " << e.Gm << " E " << s.Em << " vs " << e.Em
+            << (okPos ? "" : " pos/prefix mismatch") << "\n";
     }
 }
 #else
-inline void checkSA(const SAState&, const char*) {}
+inline void checkSA(const SAState &, const char *) {}
 #endif
 
 // Restart on stagnation (M9c): when the current run's best f has not improved for RS_STAG
@@ -946,7 +951,7 @@ inline void checkSA(const SAState&, const char*) {}
 #endif
 
 // Applies up to `moves` random valid, within-budget moves regardless of Δf (restart kick).
-void randomWalk(SAState& s, FastRng& r, int moves) {
+void randomWalk(SAState &s, FastRng &r, int moves) {
     for (int m = 0, tries = 0; m < moves && tries < 200 * moves; ++tries) {
         Move mv;
         sampleAny(r, mv, s);
@@ -956,7 +961,8 @@ void randomWalk(SAState& s, FastRng& r, int moves) {
             if (s.cost + dC > B || !s.swapValid(mv.i, mv.k)) continue;
             s.swapDeltaGE(mv.i, mv.k, dG, dE);
             s.applySwap(mv.i, mv.k, dC);
-        } else {
+        }
+        else {
             dC = s.delta(mv.i, mv.j, mv.k);
             if (s.cost + dC > B || !s.valid(mv.i, mv.j, mv.k)) continue;
             s.deltaGE(mv.i, mv.j, mv.k, dG, dE);
@@ -967,9 +973,163 @@ void randomWalk(SAState& s, FastRng& r, int moves) {
     }
 }
 
+// ---------------------------------------------------------------------------
+// End-game polish (M10b): descent on the SA's best order that applies only valid,
+// within-budget moves with exact Δf > 1e-12. Neighbourhood (E-54, tools/polish_check.py):
+// block exchange A = perm[i..j], B = perm[j+1..k] with a = perm[i−1], x1 = perm[i],
+// xe = perm[j], y1 = perm[j+1], ye = perm[k], c = perm[k+1]; new edges a→y1, ye→x1, xe→c;
+// every triple where two of the three new edges are candidate edges:
+//   G1 y1 ∈ succ(a), ye ∈ pred(x1); G2 y1 ∈ succ(a), c ∈ succ(xe); G3 ye ∈ pred(x1), xe ∈ pred(c)
+// plus the position swaps that make a candidate edge (a, b) adjacent (as sampleTargeted).
+// POLISH_STRAT 0: first improvement, re-scanning the same row after a move; 1: the best
+// move among those generated for the row. Sweeps over rows i = 0..N−1 until one applies nothing.
+// ---------------------------------------------------------------------------
+#ifndef POLISH
+#define POLISH 1
+#endif
+#ifndef POLISH_RES
+#define POLISH_RES 0.03  // s reserved for the polish at the end of the timed SA (M10b)
+#endif
+#ifndef POLISH_STRAT
+#define POLISH_STRAT 0
+#endif
+#ifndef POLISH_REBUILD
+#define POLISH_REBUILD 0  // 1: rebuild the candidate lists with λ from the best order's Q+G
+#endif
+
+#if POLISH
+// Exact Δf (libm log1p; the polish is not hot code).
+inline double deltaFExact(ll qgM, ll dG, ll dE, ll dC) {
+    double dg = 0;
+    if (dG != 0) dg = (qgM > 0 && qgM + dG > 0) ? log1p((double)dG / (double)qgM) : lnQG(qgM + dG) - lnQG(qgM);
+    return dg - (double)dC / (double)B - 0.002e-3 * (double)dE;
+}
+
+vector<int> polishOrder(const vector<int> &start, double deadline) {
+    SAState s;
+    s.initSA(start);
+    const int K = candK;
+    long long moves = 0, sweeps = 0, evals = 0, swapMoves = 0;
+    [[maybe_unused]] const double t0 = elapsed(), f0 = fOf(s.Gm, s.Em, s.cost);
+#ifdef LOCAL
+    long long checkEvery = 0;
+    if (const char *ev = getenv("SA_CHECK_EVERY")) checkEvery = atoll(ev);
+#endif
+    // Best move of the current row (POLISH_STRAT 1); bt = 0 none, 1 block, 2 swap.
+    int bt = 0, bi = 0, bj = 0, bk = 0;
+    ll bdC = 0, bdG = 0, bdE = 0;
+    double bdf = 1e-12;
+    auto commit = [&](int type, int i, int j, int k, ll dC, ll dG, ll dE) {
+        if (type == 1) s.apply(i, j, k, dC);
+        else s.applySwap(i, k, dC), ++swapMoves;
+        s.Gm += dG, s.Em += dE;
+        ++moves;
+#ifdef LOCAL
+        if (checkEvery > 0) checkSA(s, "polish");
+#endif
+        };
+    // Returns true if the move was applied (strategy 0); strategy 1 only records the best.
+    auto tryBlock = [&](int i, int j, int k) -> bool {
+        ++evals;
+        const ll dC = s.delta(i, j, k);
+        if (s.cost + dC > B) return false;
+        ll dG, dE;
+        s.deltaGE(i, j, k, dG, dE);
+        const double df = deltaFExact(QsumM + s.Gm, dG, dE, dC);
+        if (df <= bdf || !s.valid(i, j, k)) return false;
+        if (POLISH_STRAT == 0) return commit(1, i, j, k, dC, dG, dE), true;
+        bt = 1, bi = i, bj = j, bk = k, bdC = dC, bdG = dG, bdE = dE, bdf = df;
+        return false;
+        };
+    auto trySwap = [&](int p, int q) -> bool {
+        if (p > q) swap(p, q);
+        if (p < 0 || q >= N || q - p < 2) return false;
+        ++evals;
+        const ll dC = s.swapDelta(p, q);
+        if (s.cost + dC > B) return false;
+        ll dG, dE;
+        s.swapDeltaGE(p, q, dG, dE);
+        const double df = deltaFExact(QsumM + s.Gm, dG, dE, dC);
+        if (df <= bdf || !s.swapValid(p, q)) return false;
+        if (POLISH_STRAT == 0) return commit(2, p, 0, q, dC, dG, dE), true;
+        bt = 2, bi = p, bk = q, bdC = dC, bdG = dG, bdE = dE, bdf = df;
+        return false;
+        };
+    // Scans the moves of row i; true if one was applied.
+    auto scanRow = [&](int i) -> bool {
+        bt = 0, bdf = 1e-12;
+        const int x1 = s.perm[i];
+        const int *px1 = &candPred[(size_t)x1 * K];
+        if (i >= 1) {
+            const int a = s.perm[i - 1];
+            const int *sa = &candSucc[(size_t)a * K];
+            for (int t = 0; t < K; ++t) {
+                const int j = s.pos[sa[t]] - 1;  // y1 = sa[t] starts B
+                if (j < i) continue;
+                for (int u = 0; u < K; ++u) {  // G1: ye ∈ pred(x1) ends B
+                    const int k = s.pos[px1[u]];
+                    if (k > j && tryBlock(i, j, k)) return true;
+                }
+                const int *sxe = &candSucc[(size_t)s.perm[j] * K];
+                for (int u = 0; u < K; ++u) {  // G2: c ∈ succ(xe) follows B
+                    const int k = s.pos[sxe[u]] - 1;
+                    if (k > j && tryBlock(i, j, k)) return true;
+                }
+            }
+        }
+        for (int u = 0; u < K; ++u) {  // G3: ye ∈ pred(x1) ends B, xe ∈ pred(c) ends A
+            const int k = s.pos[px1[u]];
+            if (k < i + 1 || k > N - 2) continue;
+            const int *pc = &candPred[(size_t)s.perm[k + 1] * K];
+            for (int v = 0; v < K; ++v) {
+                const int j = s.pos[pc[v]];
+                if (j >= i && j < k && tryBlock(i, j, k)) return true;
+            }
+        }
+        // Swaps making a candidate edge adjacent: (a = perm[i], b ∈ succ(a)) and (a ∈ pred(b), b = perm[i]).
+        const int *sx = &candSucc[(size_t)x1 * K];
+        for (int t = 0; t < K; ++t) {
+            const int pb = s.pos[sx[t]];
+            if (trySwap(i + 1, pb) || trySwap(i, pb - 1)) return true;
+        }
+        for (int t = 0; t < K; ++t) {
+            const int pa = s.pos[px1[t]];
+            if (trySwap(pa + 1, i) || trySwap(i - 1, pa)) return true;
+        }
+        if (bt) {
+            commit(bt, bi, bj, bk, bdC, bdG, bdE);
+            return true;
+        }
+        return false;
+        };
+    bool timeUp = false, improved = true;
+    while (improved && !timeUp) {
+        improved = false;
+        ++sweeps;
+        for (int i = 0; i < N; ++i) {
+            if (elapsed() >= deadline) {
+                timeUp = true;
+                break;
+            }
+            while (scanRow(i)) {
+                improved = true;
+                if (elapsed() >= deadline) break;
+            }
+        }
+    }
+    checkSA(s, "polish end");
+#ifdef LOCAL
+    cerr << fixed << setprecision(6) << "polish: moves " << moves << " (swaps " << swapMoves << ") sweeps " << sweeps
+        << " evals " << evals << " f " << f0 << " -> " << fOf(s.Gm, s.Em, s.cost) << " time "
+        << (elapsed() - t0) * 1e3 << " ms" << (timeUp ? " TIME UP" : "") << "\n";
+#endif
+    return s.perm;
+}
+#endif
+
 // Anneals from a valid start until TIME_LIMIT. Returns the best-f order seen (the start
 // itself if SA cannot run). The caller re-checks the result with fullEval.
-vector<int> anneal(const vector<int>& start) {
+vector<int> anneal(const vector<int> &start) {
     if (N < 2 || elapsed() >= TIME_LIMIT) return start;
     SAState cur;
     cur.initSA(start);
@@ -984,7 +1144,7 @@ vector<int> anneal(const vector<int>& start) {
 
 #ifdef LOCAL
     long long checkEvery = 0;  // SA_CHECK_EVERY=K: full state check every K iterations (stress)
-    if (const char* ev = getenv("SA_CHECK_EVERY")) checkEvery = atoll(ev);
+    if (const char *ev = getenv("SA_CHECK_EVERY")) checkEvery = atoll(ev);
 #endif
 
     // Temperature calibration: median |Δf| over sampled valid, within-budget moves.
@@ -999,7 +1159,8 @@ vector<int> anneal(const vector<int>& start) {
             dC = cur.swapDelta(m.i, m.k);
             if (cur.cost + dC > B || !cur.swapValid(m.i, m.k)) continue;
             cur.swapDeltaGE(m.i, m.k, dG, dE);
-        } else {
+        }
+        else {
             dC = cur.delta(m.i, m.j, m.k);
             if (cur.cost + dC > B || !cur.valid(m.i, m.j, m.k)) continue;
             cur.deltaGE(m.i, m.j, m.k, dG, dE);
@@ -1024,7 +1185,12 @@ vector<int> anneal(const vector<int>& start) {
     vector<int> best = cur.perm;
 
     const double tStart = elapsed();
-    const double span = max(1e-9, TIME_LIMIT - tStart);
+#if POLISH
+    const double saStop = TIME_LIMIT - POLISH_RES;  // reserve for the end-game polish (M10b)
+#else
+    const double saStop = TIME_LIMIT;
+#endif
+    const double span = max(1e-9, saStop - tStart);
     double T = T0;
     long long iters = 0, accepted = 0, improvedBest = 0, budgetRej = 0, validRej = 0;
 #ifdef LOCAL
@@ -1041,7 +1207,7 @@ vector<int> anneal(const vector<int>& start) {
             frac = (double)iters / (double)FIXED_ITERS;
 #else
             double now = elapsed();
-            if (now >= TIME_LIMIT) break;
+            if (now >= saStop) break;
             frac = (now - tStart) / span;
 #endif
             if (RS_STAG > 0 && frac - lastImp > RS_STAG && 1 - frac > RS_MINLEFT) {  // M9c restart
@@ -1110,24 +1276,38 @@ vector<int> anneal(const vector<int>& start) {
         }
     }
     checkSA(cur, "end");
+#if POLISH
+    if (N >= 3 && candK > 0) {
+        if (POLISH_REBUILD) {
+            SAState b;
+            b.initSA(best);
+            buildCandidates((double)(QsumM + b.Gm) * 1e-3);
+        }
+#ifdef FIXED_ITERS
+        best = polishOrder(best, elapsed() + TIME_LIMIT);  // to a local optimum (safety deadline only)
+#else
+        best = polishOrder(best, TIME_LIMIT);
+#endif
+    }
+#endif
 #ifdef LOCAL
     {
         SAState b;
         b.initSA(best);
         checkSA(b, "best");
         cerr << fixed << setprecision(6) << "SA: T0 " << T0 << " (samples " << samp.size() << ") iters " << iters
-             << " accepted " << accepted << " (" << 100.0 * accepted / max(1LL, iters) << "%) budgetRej "
-             << budgetRej << " validRej " << validRej << " newBest " << improvedBest << " | swaps: accepted "
-             << swapAccepted << " validRej " << swapValidRej << " | calValid " << calValid << "\n"
-             << "SA: start f " << startF << " best f " << bestF << " final f "
-             << curF << " time " << tStart << " -> " << elapsed() << " (" << iters / max(1e-9, elapsed() - tStart)
-             << " it/s)  checkFailures " << saCheckFailures << "  restarts " << restarts << "\n";
+            << " accepted " << accepted << " (" << 100.0 * accepted / max(1LL, iters) << "%) budgetRej "
+            << budgetRej << " validRej " << validRej << " newBest " << improvedBest << " | swaps: accepted "
+            << swapAccepted << " validRej " << swapValidRej << " | calValid " << calValid << "\n"
+            << "SA: start f " << startF << " best f " << bestF << " final f "
+            << curF << " time " << tStart << " -> " << elapsed() << " (" << iters / max(1e-9, elapsed() - tStart)
+            << " it/s)  checkFailures " << saCheckFailures << "  restarts " << restarts << "\n";
     }
 #endif
     return best;
 }
 
-int main(int argc, char** argv) {
+int main(int argc, char **argv) {
     readInput();
 
     // Local check mode: `main ORDER_FILE < instance` evaluates the given order
@@ -1148,7 +1328,7 @@ int main(int argc, char** argv) {
     Eval eSA = fullEval(sa);
     // Hard rule (IM-7): print only an order checked by fullEval. Take the valid one with
     // more points; if neither is valid, the initial (lowest-cost) order is the best we have.
-    const vector<int>& out = (eSA.valid && (!eInit.valid || eSA.points >= eInit.points)) ? sa : init;
+    const vector<int> &out = (eSA.valid && (!eInit.valid || eSA.points >= eInit.points)) ? sa : init;
 #ifdef LOCAL
     cerr << "initial: ";
     printEval(eInit, cerr);
