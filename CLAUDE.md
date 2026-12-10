@@ -26,12 +26,13 @@ bin/main < tests/X.in > tests/X.out && bin/local_scorer tests/X.in tests/X.out
 bin/main tests/X.out < tests/X.in   # fullEval of a given order, printed to stderr (IM-14)
 python tools/make_tests.py                 # (re)generate tests/tune and tests/holdout (deterministic); --set large -> tests/large (15 x N=500, IM-33); --set free -> tests/free (10 cost-flat, unconstrained tests, IM-39)
 python tools/gen.py --family mixed --n 300 --seed 7 > tests/X.in
-python tools/bench.py                       # bin/main.exe on tests/tune (--set holdout, or explicit files)
+python tools/bench.py                       # bin/main.exe on tests/tune (--set holdout|plant, or explicit files; gap% when X.ans exists)
 python tools/bench.py --ab bin/main_best.exe --pin 0,2,4,6   # timed A/B, pinned to the 4 fast Zen 5 cores (F-18)
-python tools/sweep.py base="" v1="-DFOO=1" --seeds 2   # deterministic parallel screen (FIXED_ITERS, 22 threads, IM-28)
+python tools/sweep.py base="" v1="-DFOO=1" --seeds 2   # deterministic parallel screen (FIXED_ITERS, 22 threads, IM-28); --set plant adds gap% rows
 python tools/speed.py bin/fx_old.exe bin/fx_new.exe     # time FIXED_ITERS builds, flag output diffs (IM-27)
 g++ -O2 -std=c++17 -DTLIM=45 main.cpp -o bin/main_long45.exe   # long-run reference (bench with --timeout 70)
 python tools/make_diag.py                   # tests/diag: cost-flat, unconstrained instances (IM-38, F-23)
+python tools/make_plant.py                 # tests/plant: 33 planted-reference tests X.in + X.ans; bench.py/sweep.py --set plant report gap% to the reference (IM-42)
 python tools/polish_check.py X.in X.out     # is an order locally optimal for two-candidate segment exchange? (E-54)
 python tools/ap_patch.py X.in X.ap          # assignment + patching order (often invalid: check with bin/main X.ap < X.in)
 ```
@@ -45,6 +46,7 @@ The shell is Windows (Git Bash / PowerShell). Binaries may need `.exe`.
 - **Time:** stop the search at about 4.7 s (U-12; was 4.5 s, IM-11) using `std::chrono::steady_clock`. Codeforces judges on Windows, so leave margin.
 - The template's `cin >> t` must stay removed: there is one instance per input.
 - Read input with a fast buffered reader. There are up to 500k real tokens.
+- **Source size:** Codeforces rejects a submission over 65,535 characters (F-32). Keep `main.cpp` (CRLF working copy) below that; check `wc -c main.cpp` before each submission. M10b is 54,884 bytes. Park large experiments on a branch, not in `main.cpp` behind a macro (U-14).
 
 ## Model and effort estimates
 

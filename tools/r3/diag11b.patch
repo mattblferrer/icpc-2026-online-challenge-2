@@ -1,0 +1,243 @@
+--- a/main.cpp
++++ b/main.cpp
+@@ -424,6 +424,28 @@
+             if (pos[u] >= p) return false;  // any predecessor in [p, q)
+         return true;
+     }
++    // DIAG: rejection cause. 0 ok, 1 A/x interval, 2 B/y interval, 3 precedence.
++    int validWhy(int i, int j, int k) const {
++        int lenA = j - i + 1, lenB = k - j;
++        for (int p = i; p <= j; ++p)
++            if (slR[p] < lenB) return 1;
++        for (int p = j + 1; p <= k; ++p)
++            if (slL[p] < lenA) return 2;
++        for (int p = i; p <= j; ++p)
++            for (int s : succs[perm[p]])
++                if (pos[s] > j && pos[s] <= k) return 3;
++        return 0;
++    }
++    int swapWhy(int p, int q) const {
++        int x = perm[p], y = perm[q];
++        if (q + 1 > hi[x]) return 1;
++        if (p + 1 < lo[y]) return 2;
++        for (int s : succs[x])
++            if (pos[s] <= q) return 3;
++        for (int u : preds[y])
++            if (pos[u] >= p) return 3;
++        return 0;
++    }
+     void applySwap(int p, int q, ll d) {
+         swap(perm[p], perm[q]);
+         refresh(p, q);
+@@ -831,6 +853,7 @@
+ // Random bits: fields 1-3 of w (field 0 chose this move type), then a second draw w2.
+ // Field 3 of w: bit 15 = successor or predecessor list, bit 14 = the side chosen below,
+ // bits 0..13 = swap or block decision.
++int gMoveType = 0;  // DIAG: 0 uniform block, 1 uniform swap, 2 targeted block, 3 targeted swap
+ inline bool sampleTargeted(FastRng &r, uint64_t w, const CostLS &st, Move &m) {
+     int a, b;
+     const int x = scale16(fld(w, 1), (uint32_t)N), t = scale16(fld(w, 2), (uint32_t)candK);
+@@ -884,7 +907,7 @@
+     uint64_t w = r.next();
+     bool isSwap;
+     if (fld(w, 0) < thTgt) {
+-        if (sampleTargeted(r, w, st, m)) return;
++        if (sampleTargeted(r, w, st, m)) { gMoveType = m.isSwap ? 3 : 2; return; }
+         w = r.next();
+         isSwap = fld(w, 0) < thSwapFb;
+     }
+@@ -894,6 +917,7 @@
+     const uint64_t w2 = r.next();
+     m.ru = (uint32_t)(w2 >> 32);
+     m.isSwap = isSwap;
++    gMoveType = isSwap ? 1 : 0;
+     if (isSwap) {
+         const int d = min(distOf(fld(w, 1), fld(w, 2)), N - 1);
+         m.i = scale16(fld(w, 3), (uint32_t)(N - d));
+@@ -1129,8 +1153,93 @@
+ 
+ // Anneals from a valid start until TIME_LIMIT. Returns the best-f order seen (the start
+ // itself if SA cannot run). The caller re-checks the result with fullEval.
++// ---------------- DIAG (11b) ----------------
++struct Diag {
++    vector<char> narrow;   // hi - lo <= NW
++    vector<int> ref, refComp;  // reference order and the compartment (# narrow agents before) of each agent in it
++    vector<int> refNext;   // successor of each agent in ref (-1 last)
++    double refF = 0;
++    bool hasRef = false;
++    long long prop[4] = {}, bud[4] = {}, met[4] = {}, acc[4] = {}, vr[4][4] = {};
++    long long phProp[10] = {}, phAcc[10] = {}, phVr[10] = {}, phCross[10] = {}, phAccCross[10] = {};
++    int nNarrow = 0;
++    void init() {
++        int NW = 6;
++        if (const char *e = getenv("DIAG_NW")) NW = atoi(e);
++        narrow.assign(N, 0);
++        for (int a = 0; a < N; ++a) narrow[a] = hi[a] - lo[a] <= NW, nNarrow += narrow[a];
++        if (const char *e = getenv("DIAG_REF")) {
++            ifstream f(e);
++            int x;
++            while (f >> x) ref.push_back(x - 1);
++            if ((int)ref.size() == N) {
++                hasRef = true;
++                refComp = compOf(ref);
++                refNext.assign(N, -1);
++                for (int k = 0; k + 1 < N; ++k) refNext[ref[k]] = ref[k + 1];
++                Eval e2 = fullEval(ref);
++                refF = e2.valid ? fOf(e2.Gm, e2.Em, e2.cost) : -1e18;
++            }
++        }
++    }
++    vector<int> compOf(const vector<int> &p) const {
++        vector<int> c(N);
++        int cnt = 0;
++        for (int k = 0; k < N; ++k) {
++            c[p[k]] = cnt;
++            cnt += narrow[p[k]];
++        }
++        return c;
++    }
++    void snap(const char *tag, const vector<int> &cur, double curF) const {
++        cerr << "  [" << tag << "] f " << fixed << setprecision(5) << curF;
++        if (!hasRef) { cerr << "\n"; return; }
++        int shared = 0;
++        for (int k = 0; k + 1 < N; ++k) shared += refNext[cur[k]] == cur[k + 1];
++        vector<int> c = compOf(cur);
++        int same = 0, freeCnt = 0;
++        for (int a = 0; a < N; ++a)
++            if (!narrow[a]) ++freeCnt, same += c[a] == refComp[a];
++        cerr << " (ref " << refF << ", gap " << 100.0 * (exp(curF - refF) - 1) << "% points) sharedEdges " << shared
++             << "/" << N - 1 << " freeSameComp " << same << "/" << freeCnt << "\n";
++    }
++    long long crossings(const CostLS &s, const Move &m) const {
++        if (m.isSwap) {
++            int x = s.perm[m.i], y = s.perm[m.k], nm = 0, d = m.k - m.i - 1;
++            for (int p = m.i + 1; p < m.k; ++p) nm += narrow[s.perm[p]];
++            int fm = d - nm;
++            long long c = (narrow[x] ? fm : nm) + (narrow[y] ? fm : nm);
++            if (narrow[x] != narrow[y]) ++c;
++            return c;
++        }
++        int nA = 0, nB = 0, lA = m.j - m.i + 1, lB = m.k - m.j;
++        for (int p = m.i; p <= m.j; ++p) nA += narrow[s.perm[p]];
++        for (int p = m.j + 1; p <= m.k; ++p) nB += narrow[s.perm[p]];
++        return (long long)(lA - nA) * nB + (long long)nA * (lB - nB);
++    }
++    void report() const {
++        const char *nm[4] = {"blk", "swp", "tBlk", "tSwp"};
++        cerr << "DIAG narrow " << nNarrow << "/" << N << "\n";
++        cerr << "DIAG type    prop     bud%    met%   vIvA%  vIvB%  vPrec%  acc%   (valid-rej as % of metropolis-passed)\n";
++        for (int t = 0; t < 4; ++t) {
++            long long passed = prop[t] - bud[t] - met[t];
++            double P = max(1LL, prop[t]), Q = max(1LL, passed);
++            cerr << "DIAG " << setw(5) << nm[t] << setw(11) << prop[t] << fixed << setprecision(2) << setw(8)
++                 << 100 * bud[t] / P << setw(8) << 100 * met[t] / P << setw(8) << 100 * vr[t][1] / Q << setw(7)
++                 << 100 * vr[t][2] / Q << setw(8) << 100 * vr[t][3] / Q << setw(7) << 100 * acc[t] / P << "\n";
++        }
++        cerr << "DIAG phase  acc%    vRej%(of prop)  cross/acc  crossingAccepts%\n";
++        for (int h = 0; h < 10; ++h) {
++            double P = max(1LL, phProp[h]), A = max(1LL, phAcc[h]);
++            cerr << "DIAG " << h << fixed << setprecision(3) << setw(9) << 100 * phAcc[h] / P << setw(12)
++                 << 100 * phVr[h] / P << setw(12) << phCross[h] / A << setw(12) << 100 * phAccCross[h] / A << "\n";
++        }
++    }
++} DG;
++
+ vector<int> anneal(const vector<int> &start) {
+     if (N < 2 || elapsed() >= TIME_LIMIT) return start;
++    DG.init();
+     SAState cur;
+     cur.initSA(start);
+     if (cur.cost > B || !fullEval(start).valid) return start;  // SA keeps Cost ≤ B: needs a valid start
+@@ -1200,6 +1309,8 @@
+     long long nextResync = RESYNC;
+     double frac = 0, runStart = 0, runBestF = curF, lastImp = 0, Trun0 = T0;
+     [[maybe_unused]] int restarts = 0;
++    int diagPh = 0;
++    DG.snap("start", cur.perm, curF);
+     while (true) {
+         if ((iters & 255) == 0) {
+ #ifdef FIXED_ITERS  // deterministic mode (M7): fixed iteration budget, output independent of speed
+@@ -1220,13 +1331,25 @@
+                 ++restarts;
+             }
+             T = Trun0 * pow(T_END / Trun0, (frac - runStart) / (1 - runStart));
++            int phNow = min(9, (int)(frac * 10));
++            while (diagPh < phNow) {
++                char tag[32];
++                snprintf(tag, sizeof tag, "end ph%d cur", diagPh);
++                DG.snap(tag, cur.perm, curF);
++                snprintf(tag, sizeof tag, "end ph%d best", diagPh);
++                DG.snap(tag, best, bestF);
++                ++diagPh;
++            }
+         }
+         ++iters;
+         Move m;
+         sampleAny(R, m, cur);
++        const int mt = gMoveType;
++        ++DG.prop[mt], ++DG.phProp[diagPh];
+         const ll dC = m.isSwap ? cur.swapDelta(m.i, m.k) : cur.delta(m.i, m.j, m.k);
+         if (cur.cost + dC > B) {
+             ++budgetRej;
++            ++DG.bud[mt];
+             continue;
+         }
+         ll dG, dE;
+@@ -1234,20 +1357,28 @@
+         else cur.deltaGE(m.i, m.j, m.k, dG, dE);
+         double df = deltaF(QsumM + cur.Gm, dG, dE, dC);
+         if (df < 0) {
+-            if (df < -30 * T) continue;
++            if (df < -30 * T) { ++DG.met[mt]; continue; }
+ #ifndef EXACTMATH
+-            if ((double)m.ru * 0x1p-32 >= fastExpNeg(-df / T)) continue;
++            if ((double)m.ru * 0x1p-32 >= fastExpNeg(-df / T)) { ++DG.met[mt]; continue; }
+ #else
+-            if ((double)m.ru * 0x1p-32 >= exp(df / T)) continue;
++            if ((double)m.ru * 0x1p-32 >= exp(df / T)) { ++DG.met[mt]; continue; }
+ #endif
+         }
+         if (m.isSwap ? !cur.swapValid(m.i, m.k) : !cur.valid(m.i, m.j, m.k)) {
++            ++DG.vr[mt][m.isSwap ? cur.swapWhy(m.i, m.k) : cur.validWhy(m.i, m.j, m.k)];
++            ++DG.phVr[diagPh];
+             ++validRej;
+ #ifdef LOCAL
+             if (m.isSwap) ++swapValidRej;
+ #endif
+             continue;
+         }
++        {
++            long long cr = DG.crossings(cur, m);
++            ++DG.acc[mt], ++DG.phAcc[diagPh];
++            DG.phCross[diagPh] += cr;
++            DG.phAccCross[diagPh] += cr > 0;
++        }
+         if (m.isSwap) cur.applySwap(m.i, m.k, dC);
+         else cur.apply(m.i, m.j, m.k, dC);
+         cur.Gm += dG, cur.Em += dE;
+@@ -1276,6 +1407,9 @@
+         }
+     }
+     checkSA(cur, "end");
++    DG.snap("end ph9 cur", cur.perm, curF);
++    DG.snap("end ph9 best", best, bestF);
++    DG.report();
+ #if POLISH
+     if (N >= 3 && candK > 0) {
+         if (POLISH_REBUILD) {
+@@ -1323,6 +1457,15 @@
+     }
+ 
+     vector<int> init = buildInitial();
++    if (const char *io = getenv("INIT_ORDER")) {  // DIAG: start the SA from a given order if valid
++        ifstream f(io);
++        vector<int> p;
++        int x;
++        while (f >> x) p.push_back(x - 1);
++        Eval e = (int)p.size() == N ? fullEval(p) : Eval{};
++        cerr << "INIT_ORDER " << io << ": " << ((int)p.size() == N && e.valid ? "valid, used" : "INVALID, ignored") << "\n";
++        if ((int)p.size() == N && e.valid) init = p;
++    }
+     Eval eInit = fullEval(init);
+     vector<int> sa = eInit.valid ? anneal(init) : init;
+     Eval eSA = fullEval(sa);

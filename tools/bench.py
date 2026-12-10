@@ -39,6 +39,24 @@ def instance_QU(path):
     return q, u
 
 
+_REF_CACHE = {}
+
+
+def ref_points(inst):
+    """Points of the planted reference order next to inst (X.in -> X.ans), or None (IM-42)."""
+    if inst in _REF_CACHE:
+        return _REF_CACHE[inst]
+    ans = os.path.splitext(inst)[0] + ".ans"
+    val = None
+    if os.path.isfile(ans):
+        s = subprocess.run([SCORER, inst, ans], capture_output=True, text=True)
+        for line in s.stdout.splitlines():
+            if line.startswith("points:"):
+                val = float(line.split(":", 1)[1])
+    _REF_CACHE[inst] = val
+    return val
+
+
 PIN_POOL = None  # queue of logical CPUs to pin solver runs to (--pin), or None
 
 
@@ -46,7 +64,11 @@ def run_one(exe, inst, tmpdir):
     q, u = instance_QU(inst)
     out = os.path.join(tmpdir, "%s_%s.out" % (os.path.basename(exe), os.path.basename(inst)))
     r = {"test": os.path.basename(inst), "family": family_of(inst), "valid": False, "points": 0.0,
-         "cost_factor": 0.0, "quality": 0.0, "risk_factor": 0.0, "time": 0.0, "note": ""}
+         "cost_factor": 0.0, "quality": 0.0, "risk_factor": 0.0, "time": 0.0, "note": "",
+         "ref": ref_points(inst), "gap": None}
+    ref = r["ref"]
+    if ref is not None and ref > 0:
+        r["gap"] = -100.0  # replaced below once the output is scored valid
     t0 = time.perf_counter()
     try:
         cpu = PIN_POOL.get() if PIN_POOL is not None else None
@@ -83,6 +105,8 @@ def run_one(exe, inst, tmpdir):
     cost, budget = (int(x) for x in kv["cost"].split("/"))
     gain, risk = float(kv["gain"]), float(kv["risk"])
     r["points"] = float(kv["points"])
+    if r["gap"] is not None:
+        r["gap"] = 100.0 * (r["points"] / r["ref"] - 1.0)
     r["cost_factor"] = math.exp(-cost / budget)
     r["quality"] = 1.0 if u == 0 else (q + gain) / u
     r["risk_factor"] = math.exp(-0.002 * risk)
@@ -98,6 +122,19 @@ def mean(xs):
     return sum(xs) / len(xs) if xs else 0.0
 
 
+def mean_gap(rs):
+    g = [x["gap"] for x in rs if x.get("gap") is not None]
+    return mean(g) if g else None
+
+
+def has_ref(results):
+    return any(r.get("gap") is not None for r in results)
+
+
+def fg(v, w=7, sign=False):
+    return (" " * w) if v is None else ("%+*.2f" if sign else "%*.2f") % (w, v)
+
+
 def summarize(results):
     fams = {}
     for r in results:
@@ -109,30 +146,35 @@ def summarize(results):
         out.append({"family": f, "n": len(rs), "points": sum(x["points"] for x in rs),
                     "cost_f": mean([x["cost_factor"] for x in v]), "quality": mean([x["quality"] for x in v]),
                     "risk_f": mean([x["risk_factor"] for x in v]), "invalid": len(rs) - len(v),
-                    "max_t": max((x["time"] for x in rs), default=0.0)})
+                    "max_t": max((x["time"] for x in rs), default=0.0),
+                    "gap": mean_gap(rs)})
     return out
 
 
 def print_summary(title, results, verbose):
     print("\n== %s ==" % title)
+    g = has_ref(results)
     if verbose:
-        print("%-28s %9s %7s %7s %7s %6s  %s" % ("test", "points", "costF", "qual", "riskF", "time", "note"))
+        print("%-28s %9s %7s %7s %7s %6s%s  %s" % ("test", "points", "costF", "qual", "riskF", "time",
+              "%8s" % "gap%" if g else "", "note"))
         for r in results:
             flag = "  !! INVALID" if not r["valid"] else ""
             if r["time"] > TIME_WARN:
                 flag += "  !! SLOW"
-            print("%-28s %9.4f %7.4f %7.4f %7.4f %6.2f  %s%s" % (r["test"], r["points"], r["cost_factor"],
-                  r["quality"], r["risk_factor"], r["time"], r["note"], flag))
+            print("%-28s %9.4f %7.4f %7.4f %7.4f %6.2f%s  %s%s" % (r["test"], r["points"], r["cost_factor"],
+                  r["quality"], r["risk_factor"], r["time"], (" " + fg(r["gap"], 7, True)) if g else "",
+                  r["note"], flag))
         print()
-    print("%-8s %3s %10s %7s %7s %7s %5s %6s" % ("family", "n", "points", "costF", "qual", "riskF", "inv", "maxT"))
+    print("%-8s %3s %10s %7s %7s %7s %5s %6s%s" % ("family", "n", "points", "costF", "qual", "riskF", "inv", "maxT",
+          "%8s" % "gap%" if g else ""))
     for s in summarize(results):
         warn = ""
         if s["invalid"]:
             warn += "  !! INVALID"
         if s["max_t"] > TIME_WARN:
             warn += "  !! SLOW"
-        print("%-8s %3d %10.3f %7.4f %7.4f %7.4f %5d %6.2f%s" % (s["family"], s["n"], s["points"], s["cost_f"],
-              s["quality"], s["risk_f"], s["invalid"], s["max_t"], warn))
+        print("%-8s %3d %10.3f %7.4f %7.4f %7.4f %5d %6.2f%s%s" % (s["family"], s["n"], s["points"], s["cost_f"],
+              s["quality"], s["risk_f"], s["invalid"], s["max_t"], (" " + fg(s["gap"], 7, True)) if g else "", warn))
     print("mean points/test: %.4f" % (sum(r["points"] for r in results) / max(1, len(results))))
 
 
@@ -140,12 +182,15 @@ def print_ab(cand, best, cname, bname):
     print("\n== A/B: %s (cand) - %s (best) ==" % (cname, bname))
     fc = {s["family"]: s for s in summarize(cand)}
     fb = {s["family"]: s for s in summarize(best)}
-    print("%-8s %10s %10s %9s %8s %8s %8s %5s" % ("family", "cand", "best", "dPoints", "dCostF", "dQual", "dRiskF", "inv"))
+    g = has_ref(cand)
+    print("%-8s %10s %10s %9s %8s %8s %8s %5s%s" % ("family", "cand", "best", "dPoints", "dCostF", "dQual", "dRiskF", "inv",
+          "%8s" % "dGap" if g else ""))
     for f in fc:
         c, b = fc[f], fb[f]
-        print("%-8s %10.3f %10.3f %+9.3f %+8.4f %+8.4f %+8.4f %5d" % (f, c["points"], b["points"],
+        dg = (" " + fg(None if c["gap"] is None or b["gap"] is None else c["gap"] - b["gap"], 7, True)) if g else ""
+        print("%-8s %10.3f %10.3f %+9.3f %+8.4f %+8.4f %+8.4f %5d%s" % (f, c["points"], b["points"],
               c["points"] - b["points"], c["cost_f"] - b["cost_f"], c["quality"] - b["quality"],
-              c["risk_f"] - b["risk_f"], c["invalid"]))
+              c["risk_f"] - b["risk_f"], c["invalid"], dg))
     diffs = sorted(((c["points"] - b["points"], c["test"]) for c, b in zip(cand, best)))
     print("biggest drops:")
     for d, t in diffs[:5]:
@@ -177,7 +222,7 @@ def need(path, what):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("files", nargs="*", help="explicit instance files (default: whole --set)")
-    ap.add_argument("--set", default="tune", choices=["tune", "holdout"])
+    ap.add_argument("--set", default="tune", choices=["tune", "holdout", "plant"])
     ap.add_argument("--bin", default=os.path.join("bin", "main.exe"))
     ap.add_argument("--ab", metavar="BEST_BIN", help="also run this binary and print deltas (cand - best)")
     ap.add_argument("--jobs", type=int, default=8)

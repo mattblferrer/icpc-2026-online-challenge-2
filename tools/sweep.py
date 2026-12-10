@@ -30,6 +30,14 @@ ROOT = bench.ROOT
 SEEDS = [0x9E3779B97F4A7C15, 0x2545F4914F6CDD1D, 0x5851F42D4C957F2D, 0x14057B7EF767814F]
 
 
+def short(f):
+    """Column label: plant families ap-flat-X -> f.X, ap-cost-X -> c.X, b80-flat-X -> bf.X, b80-cost-X -> bc.X."""
+    for a, b in (("ap-flat-", "f."), ("ap-cost-", "c."), ("b80-flat-", "bf."), ("b80-cost-", "bc.")):
+        if f.startswith(a):
+            f = b + f[len(a):]
+    return f[:8]
+
+
 def build(name, flags, iters, seed, src):
     exe = os.path.join(ROOT, "bin", "sw_%s_s%d.exe" % (name, seed))
     cmd = ["g++", "-O2", "-std=c++17", "-DFIXED_ITERS=%d" % iters, "-DSA_SEED=%dULL" % SEEDS[seed]]
@@ -45,7 +53,7 @@ def main():
     ap.add_argument("variants", nargs="+", help='NAME="FLAGS"; the first is the reference')
     ap.add_argument("--iters", type=int, default=64000000)
     ap.add_argument("--seeds", type=int, default=1)
-    ap.add_argument("--set", default="tune", choices=["tune", "holdout", "both", "none"])
+    ap.add_argument("--set", default="tune", choices=["tune", "holdout", "plant", "both", "none"])
     ap.add_argument("--jobs", type=int, default=22)
     ap.add_argument("--src", default=os.path.join(ROOT, "main.cpp"))
     ap.add_argument("--files", nargs="*", help="explicit instances or globs (added to --set unless --set none)")
@@ -90,13 +98,30 @@ def main():
             tab[n][f] += sum(res[(n, s, t)]["points"] for s in range(a.seeds)) / a.seeds
     ref = var[0][0]
     print("iters %d, seeds %d, set %s, %d tests, %.0f s" % (a.iters, a.seeds, a.set, len(tests), time.time() - t0))
-    print("%-14s" % "variant" + "".join("%9s" % f[:8] for f in fams) + "%11s%8s%7s" % ("TOTAL", "inv", "maxT"))
+    print("%-14s" % "variant" + "".join("%9s" % short(f) for f in fams) + "%11s%8s%7s" % ("TOTAL", "inv", "maxT"))
     for n, _ in var:
         tot = sum(tab[n].values())
         print("%-14s" % n[:14] + "".join("%9.2f" % tab[n][f] for f in fams) + "%11.3f%8d%7.1f" % (tot, invalid[n], maxt[n]))
         if n != ref:
             print("%-14s" % "  vs ref" + "".join("%+9.2f" % (tab[n][f] - tab[ref][f]) for f in fams)
                   + "%+11.3f" % (tot - sum(tab[ref].values())))
+    if any(res[j]["gap"] is not None for j in jobs):  # planted references (.ans next to the .in)
+        rt = [t for t in tests if bench.ref_points(t) is not None]
+        rf = sorted({bench.family_of(t) for t in rt})
+        gap = {}
+        for n, _ in var:
+            gap[n] = {}
+            for f in rf:
+                v = [res[(n, s, t)]["gap"] for t in rt if bench.family_of(t) == f for s in range(a.seeds)]
+                gap[n][f] = sum(v) / len(v)
+            gap[n]["ALL"] = sum(res[(n, s, t)]["gap"] for t in rt for s in range(a.seeds)) / (len(rt) * a.seeds)
+        print("\nmean gap to reference, % (100*(points/ref-1); per family, over seeds and tests)")
+        print("%-14s" % "variant" + "".join("%9s" % short(f) for f in rf) + "%9s" % "MEAN")
+        for n, _ in var:
+            print("%-14s" % n[:14] + "".join("%+9.2f" % gap[n][f] for f in rf) + "%+9.2f" % gap[n]["ALL"])
+            if n != ref:
+                print("%-14s" % "  vs ref" + "".join("%+9.2f" % (gap[n][f] - gap[ref][f]) for f in rf)
+                      + "%+9.2f" % (gap[n]["ALL"] - gap[ref]["ALL"]))
     out = os.path.join(ROOT, "bench_results", time.strftime("%Y%m%d_%H%M%S") + "_sweep.json")
     os.makedirs(os.path.dirname(out), exist_ok=True)
     with open(out, "w") as f:
