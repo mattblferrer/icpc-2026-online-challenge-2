@@ -974,6 +974,197 @@ void randomWalk(SAState &s, FastRng &r, int moves) {
 }
 
 // ---------------------------------------------------------------------------
+// Soft intervals and precedence (M11d, U-13; replaces IM-2 for these two constraints during
+// the soft phase). For frac ∈ [0, SOFT_F) the SA maximizes g = f − μ·(IV + SOFT_PW·PV) with
+//   IV = Σ_a iv(a, pos a), iv(a, p) = max(0, (lo_a − 1) − p) + max(0, p − (hi_a − 1))  (original lo/hi)
+//   PV = Σ over precedence edges u→v of max(0, pos u − pos v) (SOFT_PD 1), or their count (SOFT_PD 0),
+// and μ growing geometrically from SOFT_M0·T0 to SOFT_M1·T0 at SOFT_F (and on, past SOFT_F,
+// until the state is feasible, at most SOFT_GRACE more; then the soft order repaired by
+// greedyConstruct (SOFT_REPAIR) or else the best feasible order). The budget stays hard. The
+// hard loop then continues unchanged from the feasible state. Off by default (E-72 to E-75).
+// ---------------------------------------------------------------------------
+#ifndef SOFT
+#define SOFT 0  // off by default: plant gap unchanged, 95-test set −0.9 to −6 (M11d, E-72 to E-75)
+#endif
+#ifndef SOFT_F
+#define SOFT_F 0.5  // soft phase end, as a fraction of the SA run
+#endif
+#ifndef SOFT_M0
+#define SOFT_M0 0.3  // μ at the soft-phase start, in units of T0
+#endif
+#ifndef SOFT_M1
+#define SOFT_M1 30  // μ at SOFT_F, in units of T0
+#endif
+#ifndef SOFT_PW
+#define SOFT_PW 1.0  // penalty per violated precedence edge, in positions of interval violation
+#endif
+#ifndef SOFT_GRACE
+#define SOFT_GRACE 0.1  // extra run fraction to reach feasibility before falling back to the best
+#endif
+#ifndef SOFT_PD
+#define SOFT_PD 1  // 0: PV = number of violated edges (stuck on far-apart edges, E-73); 1: PV = Σ max(0, pos u − pos v)
+#endif
+#ifndef SOFT_MT
+#define SOFT_MT 0  // 1: SOFT_M0 / SOFT_M1 are in units of the current T instead of T0 (μ = c(frac)·T)
+#endif
+#ifndef SOFT_REPAIR
+#define SOFT_REPAIR 1  // grace fallback: 1 = start the hard phase from the soft order repaired by greedyConstruct
+#endif
+
+#if SOFT
+vector<char> conAgent;  // 1 if the agent's original interval is not [1, N]
+
+inline ll ivAt(int a, int p) { return max(0, lo[a] - 1 - p) + max(0, p - (hi[a] - 1)); }
+
+struct SoftState: SAState {
+    vector<int> PC;  // PC[p] = number of constrained agents (conAgent) at positions < p
+    ll IV = 0, PV = 0;
+
+    void initSoft(const vector<int> &p) {
+        initSA(p);
+        PC.assign(N + 1, 0);
+        refreshPC(0, N - 1);
+        recomputePen();
+    }
+    void refreshPC(int from, int to) {
+        for (int p = from; p <= to; ++p) PC[p + 1] = PC[p] + conAgent[perm[p]];
+    }
+    void recomputePen() {
+        IV = 0, PV = 0;
+        for (int p = 0; p < N; ++p) IV += ivAt(perm[p], p);
+        for (int e = 0; e < M; ++e) PV += SOFT_PD ? max(0, pos[eu[e]] - pos[ev[e]]) : pos[eu[e]] > pos[ev[e]];
+    }
+    // iv of the agent now at a position with slacks (r, l) = (slR, slL) after a shift by s.
+    static inline int ivShift(int r, int l, int s) { return max(0, s - r) + max(0, -l - s); }
+    // Block exchange (i, j, k): A = [i..j] shifts +lenB, B = [j+1..k] shifts −lenA.
+    ll blockDIV(int i, int j, int k) const {
+        const int lenA = j - i + 1, lenB = k - j;
+        int d = 0;
+        if (PC[j + 1] != PC[i])
+            for (int p = i; p <= j; ++p) d += ivShift(slR[p], slL[p], lenB) - ivShift(slR[p], slL[p], 0);
+        if (PC[k + 1] != PC[j + 1])
+            for (int p = j + 1; p <= k; ++p) d += ivShift(slR[p], slL[p], -lenA) - ivShift(slR[p], slL[p], 0);
+        return d;
+    }
+    // Only A×B pairs flip: a→b becomes violated (+1), b→a becomes satisfied (−1).
+    ll blockDPV(int i, int j, int k) const {
+        if (M == 0) return 0;
+        int d = 0;
+#if SOFT_PD
+        // Every edge with an endpoint in [i..k]: new minus old max(0, pos u − pos v). Edges with
+        // both ends in the range are counted once, from the source's successor list.
+        const int lenA = j - i + 1, lenB = k - j;
+        auto np = [&](int r) { return r < i || r > k ? r : r <= j ? r + lenB : r - lenA; };
+        for (int p = i; p <= k; ++p) {
+            const int a = perm[p], q = np(p);
+            for (int v : succs[a]) {
+                const int pv = pos[v];
+                d += max(0, q - np(pv)) - max(0, p - pv);
+            }
+            for (int u : preds[a]) {
+                const int pu = pos[u];
+                if (pu >= i && pu <= k) continue;
+                d += max(0, pu - q) - max(0, pu - p);
+            }
+        }
+        return d;
+#endif
+        if (j - i + 1 <= k - j) {
+            for (int p = i; p <= j; ++p) {
+                const int a = perm[p];
+                for (int s : succs[a]) d += pos[s] > j && pos[s] <= k;
+                for (int u : preds[a]) d -= pos[u] > j && pos[u] <= k;
+            }
+        }
+        else {
+            for (int p = j + 1; p <= k; ++p) {
+                const int b = perm[p];
+                for (int u : preds[b]) d += pos[u] >= i && pos[u] <= j;
+                for (int s : succs[b]) d -= pos[s] >= i && pos[s] <= j;
+            }
+        }
+        return d;
+    }
+    // Position swap x = perm[p] → q, y = perm[q] → p (p < q), middle m unchanged.
+    ll swapDIV(int p, int q) const {
+        const int s = q - p;
+        return ivShift(slR[p], slL[p], s) - ivShift(slR[p], slL[p], 0) + ivShift(slR[q], slL[q], -s) -
+            ivShift(slR[q], slL[q], 0);
+    }
+    // Flipped pairs: (x, m), (m, y), (x, y). x→m, m→y, x→y become violated (+1);
+    // m→x, y→m, y→x become satisfied (−1). The x–y pair is counted once, via x's lists.
+    ll swapDPV(int p, int q) const {
+        if (M == 0) return 0;
+        const int x = perm[p], y = perm[q];
+        int d = 0;
+#if SOFT_PD
+        // Edges of x (p → q) and y (q → p); an x–y edge is counted once, from the source's successors.
+        auto np = [&](int r) { return r == p ? q : r == q ? p : r; };
+        for (int v : succs[x]) d += max(0, q - np(pos[v])) - max(0, p - pos[v]);
+        for (int u : preds[x])
+            if (pos[u] != q) d += max(0, pos[u] - q) - max(0, pos[u] - p);
+        for (int v : succs[y]) d += max(0, p - np(pos[v])) - max(0, q - pos[v]);
+        for (int u : preds[y])
+            if (pos[u] != p) d += max(0, pos[u] - p) - max(0, pos[u] - q);
+        return d;
+#endif
+        for (int s : succs[x]) d += pos[s] > p && pos[s] <= q;  // x→m, x→y
+        for (int u : preds[x]) d -= pos[u] > p && pos[u] <= q;  // m→x, y→x
+        for (int u : preds[y]) d += pos[u] > p && pos[u] < q;   // m→y
+        for (int s : succs[y]) d -= pos[s] > p && pos[s] < q;   // y→m
+        return d;
+    }
+    void applySoft(int i, int j, int k, ll dC) {
+        apply(i, j, k, dC);
+        refreshPC(i, k);
+    }
+    void applySwapSoft(int p, int q, ll dC) {
+        applySwap(p, q, dC);
+        refreshPC(p, q);
+    }
+};
+
+#ifdef LOCAL
+// Penalty (IV, PV) of an order, from scratch.
+void penaltyOf(const vector<int> &perm, ll &IV, ll &PV) {
+    vector<int> pos(N);
+    IV = 0, PV = 0;
+    for (int p = 0; p < N; ++p) pos[perm[p]] = p, IV += ivAt(perm[p], p);
+    for (int e = 0; e < M; ++e) PV += SOFT_PD ? max(0, pos[eu[e]] - pos[ev[e]]) : pos[eu[e]] > pos[ev[e]];
+}
+// Debug check of the soft state: a permutation within budget whose incremental arrays and
+// cost/G/E/IV/PV match a full recomputation. Validity (intervals, precedence) not required.
+void checkSoft(const SoftState &s, const char *where) {
+    bool ok = (int)s.perm.size() == N && s.PO[0] == 0 && s.PP[0] == 0 && s.PC[0] == 0;
+    vector<char> seen(N, 0);
+    for (int p = 0; p < N && ok; ++p) {
+        const int a = s.perm[p];
+        ok &= a >= 0 && a < N && !seen[a];
+        if (!ok) break;
+        seen[a] = 1;
+        ok &= s.pos[a] == p && s.PO[p + 1] == s.PO[p] + O[a] && s.PP[p + 1] == s.PP[p] + pin[a] &&
+            s.slR[p] == hi[a] - 1 - p && s.slL[p] == p - (lo[a] - 1) && s.PC[p + 1] == s.PC[p] + conAgent[a];
+    }
+    ll cost = -1, Gm = 0, Em = 0, IV = -1, PV = -1;
+    if (ok) {
+        cost = costOf(s.perm);
+        for (int k = 0; k + 1 < N; ++k) Gm += S(s.perm[k], s.perm[k + 1]), Em += R(s.perm[k], s.perm[k + 1]);
+        penaltyOf(s.perm, IV, PV);
+    }
+    const bool okVal = ok && cost == s.cost && cost <= B && Gm == s.Gm && Em == s.Em && IV == s.IV && PV == s.PV;
+    if (!okVal) {
+        ++saCheckFailures;
+        cerr << "SOFT CHECK FAILED at " << where << ": " << (ok ? "" : "perm/pos/prefix mismatch ") << "cost "
+            << s.cost << " vs " << cost << " (B " << B << ") G " << s.Gm << " vs " << Gm << " E " << s.Em << " vs "
+            << Em << " IV " << s.IV << " vs " << IV << " PV " << s.PV << " vs " << PV << "\n";
+    }
+}
+#else
+inline void checkSoft(const SoftState &, const char *) {}
+#endif
+#endif
+
+// ---------------------------------------------------------------------------
 // End-game polish (M10b): descent on the SA's best order that applies only valid,
 // within-budget moves with exact Δf > 1e-12. Neighbourhood (E-54, tools/polish_check.py):
 // block exchange A = perm[i..j], B = perm[j+1..k] with a = perm[i−1], x1 = perm[i],
@@ -1200,6 +1391,177 @@ vector<int> anneal(const vector<int> &start) {
     long long nextResync = RESYNC;
     double frac = 0, runStart = 0, runBestF = curF, lastImp = 0, Trun0 = T0;
     [[maybe_unused]] int restarts = 0;
+#if SOFT
+    // Soft phase (M11d): skipped when the instance has no interval or precedence constraint.
+    [[maybe_unused]] long long softIters = 0, softAcc = 0, softFeasAcc = 0, softFeasEnter = 0, softBudRej = 0;
+    [[maybe_unused]] double softEndFrac = -1, softBestAtEnd = 0, softTime = 0;
+    [[maybe_unused]] ll softIVatF = -1, softPVatF = -1;
+    [[maybe_unused]] int softEnd = 0;  // 0 not run, 1 feasible switch, 2 grace fallback, 3 time up
+    [[maybe_unused]] int softRepaired = 0;  // grace fallback: 1 repaired soft order used, −1 repair failed
+    {
+        bool anyCon = M > 0;
+        conAgent.assign(N, 0);
+        for (int a = 0; a < N; ++a)
+            if (lo[a] > 1 || hi[a] < N) conAgent[a] = 1, anyCon = true;
+        if (anyCon && SOFT_F > 0) {
+            SoftState sc;
+            sc.initSoft(cur.perm);
+            checkSoft(sc, "soft start");
+#ifdef LOCAL
+            long long bruteEvery = 0, bruteCnt = 0;  // SOFT_BRUTE=K: brute-force ΔIV/ΔPV of every K-th proposal
+            if (const char *ev = getenv("SOFT_BRUTE")) bruteEvery = atoll(ev);
+#endif
+            const double mu0 = SOFT_M0 * T0, lmu = log((double)SOFT_M1 / (double)SOFT_M0) / SOFT_F;
+            double mu = mu0;
+            [[maybe_unused]] const double tSoft0 = elapsed();
+            const long long it0 = iters, acc0 = accepted;
+            bool feasible = sc.IV == 0 && sc.PV == 0;  // the start is valid
+            while (true) {
+                if ((iters & 255) == 0) {
+#ifdef FIXED_ITERS
+                    if (iters >= (long long)FIXED_ITERS) {
+                        softEnd = 3;
+                        break;
+                    }
+                    frac = (double)iters / (double)FIXED_ITERS;
+#else
+                    const double now = elapsed();
+                    if (now >= saStop) {
+                        softEnd = 3;
+                        break;
+                    }
+                    frac = (now - tStart) / span;
+#endif
+                    T = T0 * pow(T_END / T0, frac);  // the global schedule (runStart = 0)
+                    mu = mu0 * exp(lmu * frac);       // keeps growing past SOFT_F
+                    if (SOFT_MT) mu *= T / T0;
+                    if (frac >= SOFT_F) {
+                        if (softIVatF < 0) softIVatF = sc.IV, softPVatF = sc.PV;
+                        if (feasible) {
+                            softEnd = 1;
+                            break;
+                        }
+                        if (frac >= SOFT_F + SOFT_GRACE) {
+                            softEnd = 2;
+                            break;
+                        }
+                    }
+                }
+                ++iters;
+                Move m;
+                sampleAny(R, m, sc);
+                const ll dC = m.isSwap ? sc.swapDelta(m.i, m.k) : sc.delta(m.i, m.j, m.k);
+                if (sc.cost + dC > B) {
+                    ++softBudRej;
+                    continue;
+                }
+                ll dG, dE;
+                if (m.isSwap) sc.swapDeltaGE(m.i, m.k, dG, dE);
+                else sc.deltaGE(m.i, m.j, m.k, dG, dE);
+                const double df = deltaF(QsumM + sc.Gm, dG, dE, dC);
+                // Metropolis on dg = df − μ·(ΔIV + SOFT_PW·ΔPV). Exact pre-filters: ΔIV ≥ −IV and
+                // ΔPV ≥ −PV bound dg from above, and the acceptance test is monotone in dg, so
+                // rejecting on a bound gives the same decision as on dg itself.
+                const double u = (double)m.ru * 0x1p-32;
+                auto rejects = [&](double g) {
+#ifndef EXACTMATH
+                    return g < 0 && (g < -30 * T || u >= fastExpNeg(-g / T));
+#else
+                    return g < 0 && (g < -30 * T || u >= exp(g / T));
+#endif
+                    };
+                const double pvBound = SOFT_PW * (double)sc.PV;
+#ifdef LOCAL
+                const bool brute = bruteEvery > 0 && ++bruteCnt % bruteEvery == 0;
+#else
+                const bool brute = false;
+#endif
+                if (!brute && rejects(df + mu * ((double)sc.IV + pvBound))) continue;
+                const ll dIV = m.isSwap ? sc.swapDIV(m.i, m.k) : sc.blockDIV(m.i, m.j, m.k);
+                if (!brute && rejects(df - mu * ((double)dIV - pvBound))) continue;
+                const ll dPV = m.isSwap ? sc.swapDPV(m.i, m.k) : sc.blockDPV(m.i, m.j, m.k);
+#ifdef LOCAL
+                if (brute) {
+                    vector<int> q = sc.perm;
+                    if (m.isSwap) swap(q[m.i], q[m.k]);
+                    else rotate(q.begin() + m.i, q.begin() + m.j + 1, q.begin() + m.k + 1);
+                    ll iv0, pv0, iv1, pv1;
+                    penaltyOf(sc.perm, iv0, pv0), penaltyOf(q, iv1, pv1);
+                    if (iv1 - iv0 != dIV || pv1 - pv0 != dPV) {
+                        ++saCheckFailures;
+                        cerr << "SOFT BRUTE FAILED " << (m.isSwap ? "swap" : "block") << " i " << m.i << " j " << m.j
+                            << " k " << m.k << " dIV " << dIV << " vs " << iv1 - iv0 << " dPV " << dPV << " vs "
+                            << pv1 - pv0 << "\n";
+                    }
+                    // The pre-filters must never reject a move that dg accepts.
+                    const double g = df - mu * ((double)dIV + SOFT_PW * (double)dPV);
+                    if (!rejects(g) && (rejects(df + mu * ((double)sc.IV + pvBound)) ||
+                        rejects(df - mu * ((double)dIV - pvBound)))) {
+                        ++saCheckFailures;
+                        cerr << "SOFT PREFILTER FAILED dg " << g << "\n";
+                    }
+                }
+#endif
+                if (rejects(df - mu * ((double)dIV + SOFT_PW * (double)dPV))) continue;
+                if (m.isSwap) sc.applySwapSoft(m.i, m.k, dC);
+                else sc.applySoft(m.i, m.j, m.k, dC);
+                sc.Gm += dG, sc.Em += dE, sc.IV += dIV, sc.PV += dPV;
+                ++accepted;
+                const bool nowFeas = sc.IV == 0 && sc.PV == 0;
+                if (nowFeas) {  // a valid order (Cost ≤ B always holds): candidate for the global best
+                    softFeasEnter += !feasible;
+                    ++softFeasAcc;
+                    const double f = fOf(sc.Gm, sc.Em, sc.cost);
+                    if (f > bestF) bestF = f, best = sc.perm, ++improvedBest;
+                }
+                feasible = nowFeas;
+#ifdef LOCAL
+                if (checkEvery > 0 && (accepted - acc0) % checkEvery == 0) checkSoft(sc, "soft stress");
+#endif
+                if (accepted >= nextResync) {
+                    nextResync += RESYNC;
+                    checkSoft(sc, "soft resync");
+                    sc.cost = costOf(sc.perm);
+                    sc.recomputeGE();
+                    sc.recomputePen();
+                    feasible = sc.IV == 0 && sc.PV == 0;
+                }
+                if (feasible && frac >= SOFT_F) {
+                    softEnd = 1;
+                    break;
+                }
+            }
+            checkSoft(sc, "soft end");
+#ifdef LOCAL
+            cerr << fixed << setprecision(6) << "SOFT state at end: f " << fOf(sc.Gm, sc.Em, sc.cost) << " IV " << sc.IV
+                << " PV " << sc.PV << " mu/T " << mu / T << "\n";
+#endif
+            softIters = iters - it0, softAcc = accepted - acc0, softEndFrac = frac, softBestAtEnd = bestF;
+            softTime = elapsed() - tSoft0;
+            // Hard phase from the feasible soft state, else (grace fallback / time up) from the best order.
+            if (softEnd == 1) cur.initSA(sc.perm);
+            else {
+                bool repaired = false;
+                if (SOFT_REPAIR && softEnd == 2) {
+                    // Repair the soft order: greedy EDF-safe construction preferring soft positions.
+                    for (int p = 0; p < N; ++p) skey[sc.perm[p]] = p;
+                    const vector<int> rep = greedyConstruct();
+                    const Eval er = rep.empty() ? Eval() : fullEval(rep);
+                    if (er.valid) {
+                        cur.initSA(rep), repaired = true, softRepaired = 1;
+                        const double f = fOf(cur.Gm, cur.Em, cur.cost);
+                        if (f > bestF) bestF = f, best = cur.perm, ++improvedBest;
+                    }
+                    else softRepaired = -1;
+                }
+                if (!repaired) cur.initSA(best);
+            }
+            checkSA(cur, "soft switch");
+            curF = fOf(cur.Gm, cur.Em, cur.cost);
+            runBestF = curF, lastImp = frac;
+        }
+    }
+#endif
     while (true) {
         if ((iters & 255) == 0) {
 #ifdef FIXED_ITERS  // deterministic mode (M7): fixed iteration budget, output independent of speed
@@ -1302,6 +1664,19 @@ vector<int> anneal(const vector<int> &start) {
             << "SA: start f " << startF << " best f " << bestF << " final f "
             << curF << " time " << tStart << " -> " << elapsed() << " (" << iters / max(1e-9, elapsed() - tStart)
             << " it/s)  checkFailures " << saCheckFailures << "  restarts " << restarts << "\n";
+#if SOFT
+        if (softEnd) {
+            const double hardTime = max(1e-9, elapsed() - tStart - softTime);
+            cerr << "SOFT: end " << (softEnd == 1 ? "feasible" : softEnd == 2 ? "GRACE-FALLBACK" : "time-up")
+                << " at frac " << softEndFrac << " iters " << softIters << " accepted " << softAcc << " ("
+                << 100.0 * softAcc / max(1LL, softIters) << "%) budgetRej " << softBudRej << " feasibleAcc "
+                << softFeasAcc << " feasEnter " << softFeasEnter << " IV/PV at SOFT_F " << softIVatF << "/"
+                << softPVatF << " | best f at soft end " << softBestAtEnd << " final best " << bestF
+                << " repaired " << softRepaired << " | soft " << softIters / max(1e-9, softTime) << " it/s, hard "
+                << (iters - softIters) / hardTime << " it/s\n";
+        }
+        else cerr << "SOFT: skipped (no constraints)\n";
+#endif
     }
 #endif
     return best;
