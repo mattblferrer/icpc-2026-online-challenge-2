@@ -332,12 +332,22 @@ vector<int> greedyConstruct() {
 // ----
 // Cost-only local search (IM-10): exchange A = perm[i..j], B = perm[j+1..k];
 // ΔCost = ΣO(B)·Σpin(A) − ΣO(A)·Σpin(B). Valid iff windows hold and no edge A → B.
+// Heat-bath block sweeps in the SA (12e(b), E-101): HB 1 turns block proposals into sweeps.
+#ifndef HB
+#define HB 1
+#endif
+#if HB
+vector<int> SRt;  // transposed SRm: SRt[b*N + a] = SRm[a*N + b]
+#endif
 struct CostLS {
     vector<int> perm, pos;
     vector<ll> PO, PP;  // PO[p] = Σ O over positions < p; PP likewise for pin
     // Interval slack by position (M9a): perm[p] may move at most slR[p] positions right and
     // slL[p] left, so valid() scans contiguous arrays instead of gathering hi/lo via perm.
     vector<int> slR, slL;
+#if HB
+    vector<int> ed;  // ed[p] = SRv(perm[p], perm[p+1]), p ≤ N−2
+#endif
     ll cost = 0;
 
     void init(const vector<int> &p) {
@@ -345,6 +355,9 @@ struct CostLS {
         pos.assign(N, 0);
         PO.assign(N + 1, 0), PP.assign(N + 1, 0);
         slR.assign(N, 0), slL.assign(N, 0);
+#if HB
+        ed.assign(N, 0);
+#endif
         refresh(0, N - 1);
         cost = costOf(perm);
     }
@@ -357,6 +370,9 @@ struct CostLS {
             slR[p] = hi[a] - 1 - p;
             slL[p] = p - (lo[a] - 1);
         }
+#if HB
+        for (int p = max(0, from - 1), e = min(N - 2, to); p <= e; ++p) ed[p] = SRv(perm[p], perm[p + 1]);
+#endif
     }
     ll delta(int i, int j, int k) const {
         ll SOA = PO[j + 1] - PO[i], SPA = PP[j + 1] - PP[i];
@@ -673,6 +689,148 @@ inline double fastExpNeg(double z) {
 }
 #endif
 
+#if HB
+#ifndef HB_U
+#define HB_U 50  // % of uniform block exchanges that become sweeps (E-101)
+#endif
+#ifndef HB_2
+#define HB_2 0  // 1: uniform sweeps move X both ways in one heat-bath; 0: one way at random
+#endif
+#ifndef HB_T
+#define HB_T 1  // candidate-edge block moves with pb > pa+1 become sweeps
+#endif
+#ifndef HB_W
+#define HB_W 64  // displacements per direction
+#endif
+#ifndef HB_C0
+#define HB_C0 2.25  // counted iterations per sweep: HB_C0 + n·HB_C1 (n evaluated candidates)
+#endif
+#ifndef HB_C1
+#define HB_C1 0.25  // calibrated (12e(b)): Metropolis ≈ 37 ns, sweep ≈ 80 ns + 9 ns/candidate at N = 500
+#endif
+long long hbMis = 0;  // HB_CHECK mismatches (LOCAL)
+struct HBF {          // deltaF with the per-state constants hoisted
+    ll qg;
+    double iq, ib;
+    explicit HBF(ll q): qg(q), iq(q > 0 ? 1.0 / (double)q : 0), ib(1.0 / (double)B) {}
+    inline double operator()(ll dG, ll dE, ll dC) const {
+        double dg = 0;
+        if (dG != 0) {
+            if (qg > 0 && qg + dG > 0) {
+                const double x = (double)dG * iq;
+#ifndef EXACTMATH
+                dg = fabs(x) < 0.02 ? x * (1 - x * (0.5 - x * (1.0 / 3 - x * 0.25))) : log1p(x);
+#else
+                dg = log1p(x);
+#endif
+            }
+            else dg = lnQG(qg + dG) - lnQG(qg);
+        }
+        return dg - (double)dC * ib - 0.002e-3 * (double)dE;
+    }
+};
+// Sweeps over the displacements of X = [i..j]. sweepR: X = A moves right past B = [j+1..k],
+// k = j+1 .. j+HB_W. sweepL: X = B = [j+1..k] moves left past A = [i..j], i = j .. j+1−HB_W.
+// The valid k (i) form a prefix: stop at the first that breaks a window or a precedence.
+// Appends Δf and k (i) of valid within-budget candidates; returns the evaluated count.
+// CHK (LOCAL, HB_CHECK): whole window, compared with valid / delta / deltaGE.
+template <bool CHK>
+int sweepR(const SAState &s, int i, int j, const HBF &F, double *df, int *ix, int &cnt) {
+    if (j >= N - 1) return 0;
+    const int lenA = j - i + 1, kc = min(N - 1, j + HB_W);
+    int msl = INT_MAX;
+    for (int p = i; p <= j; ++p)
+        if ((msl = min(msl, s.slR[p])) <= 0) return 0;
+    const int kv = (int)min<ll>(kc, (ll)j + msl);  // A moves right by k − j ≤ min slR
+    const ll SOA = s.PO[j + 1] - s.PO[i], SPA = s.PP[j + 1] - s.PP[i], O1 = s.PO[j + 1], P1 = s.PP[j + 1];
+    const int *rI = &SRt[(size_t)s.perm[i] * N], *rJ = &SRm[(size_t)s.perm[j] * N];
+    ll cG = -(ll)(s.ed[j] >> SR_SHIFT), cE = -(ll)(s.ed[j] & SR_MASK);  // edge π[j]→π[j+1] goes
+    if (i > 0) {  // π[i−1]→π[i] becomes π[i−1]→π[j+1]
+        const int p = SRv(s.perm[i - 1], s.perm[j + 1]), m = s.ed[i - 1];
+        cG += (ll)(p >> SR_SHIFT) - (m >> SR_SHIFT), cE += (ll)(p & SR_MASK) - (m & SR_MASK);
+    }
+    int n = 0, c = cnt;  // locals: no aliasing with the df/ix stores
+    bool ok = true;
+    const int NN = N;
+    for (int k = j + 1; k <= (CHK ? kc : kv); ++k) {
+        const int b = s.perm[k];
+        if (ok) {  // B's left slack; no predecessor of b in A
+            bool bad = k > kv || s.slL[k] < lenA;
+            for (int u : preds[b])
+                if ((unsigned)(s.pos[u] - i) <= (unsigned)(j - i)) { bad = true; break; }
+            if (bad) {
+                if (!CHK) break;
+                ok = false;
+            }
+        }
+        ++n;
+        const ll dC = (s.PO[k + 1] - O1) * SPA - SOA * (s.PP[k + 1] - P1);
+        const int pn = rI[b];  // π[k]→π[i]
+        ll dG = cG + (pn >> SR_SHIFT), dE = cE + (pn & SR_MASK);
+        if (k + 1 < NN) {  // π[k]→π[k+1] becomes π[j]→π[k+1]
+            const int q = rJ[s.perm[k + 1]], m = s.ed[k];
+            dG += (ll)(q >> SR_SHIFT) - (m >> SR_SHIFT), dE += (ll)(q & SR_MASK) - (m & SR_MASK);
+        }
+        if (CHK) {
+            ll eG, eE;
+            s.deltaGE(i, j, k, eG, eE);
+            hbMis += (ok != s.valid(i, j, k)) + (dC != s.delta(i, j, k)) + (dG != eG) + (dE != eE);
+        }
+        if (CHK && !ok) continue;
+        df[c] = F(dG, dE, dC), ix[c] = k, c += s.cost + dC <= B;
+    }
+    cnt = c;
+    return n;
+}
+template <bool CHK>
+int sweepL(const SAState &s, int j, int k, const HBF &F, double *df, int *ix, int &cnt) {
+    if (j < 0) return 0;
+    const int lenB = k - j, ic = max(0, j + 1 - HB_W);
+    int msl = INT_MAX;
+    for (int p = j + 1; p <= k; ++p)
+        if ((msl = min(msl, s.slL[p])) <= 0) return 0;
+    const int iv = (int)max<ll>(ic, (ll)j + 1 - msl);  // B moves left by j − i + 1 ≤ min slL
+    const ll SOB = s.PO[k + 1] - s.PO[j + 1], SPB = s.PP[k + 1] - s.PP[j + 1], O1 = s.PO[j + 1], P1 = s.PP[j + 1];
+    const int *rK = &SRm[(size_t)s.perm[k] * N], *rB = &SRt[(size_t)s.perm[j + 1] * N];
+    ll cG = -(ll)(s.ed[j] >> SR_SHIFT), cE = -(ll)(s.ed[j] & SR_MASK);  // edge π[j]→π[j+1] goes
+    if (k + 1 < N) {  // π[k]→π[k+1] becomes π[j]→π[k+1]
+        const int p = SRv(s.perm[j], s.perm[k + 1]), m = s.ed[k];
+        cG += (ll)(p >> SR_SHIFT) - (m >> SR_SHIFT), cE += (ll)(p & SR_MASK) - (m & SR_MASK);
+    }
+    int n = 0, c = cnt;
+    bool ok = true;
+    for (int i = j; i >= (CHK ? ic : iv); --i) {
+        const int a = s.perm[i];
+        if (ok) {  // A's right slack; no successor of a in B
+            bool bad = i < iv || s.slR[i] < lenB;
+            for (int v : succs[a])
+                if ((unsigned)(s.pos[v] - j - 1) < (unsigned)lenB) { bad = true; break; }
+            if (bad) {
+                if (!CHK) break;
+                ok = false;
+            }
+        }
+        ++n;
+        const ll dC = SOB * (P1 - s.PP[i]) - (O1 - s.PO[i]) * SPB;
+        const int pn = rK[a];  // π[k]→π[i]
+        ll dG = cG + (pn >> SR_SHIFT), dE = cE + (pn & SR_MASK);
+        if (i > 0) {  // π[i−1]→π[i] becomes π[i−1]→π[j+1]
+            const int q = rB[s.perm[i - 1]], m = s.ed[i - 1];
+            dG += (ll)(q >> SR_SHIFT) - (m >> SR_SHIFT), dE += (ll)(q & SR_MASK) - (m & SR_MASK);
+        }
+        if (CHK) {
+            ll eG, eE;
+            s.deltaGE(i, j, k, eG, eE);
+            hbMis += (ok != s.valid(i, j, k)) + (dC != s.delta(i, j, k)) + (dG != eG) + (dE != eE);
+        }
+        if (CHK && !ok) continue;
+        df[c] = F(dG, dE, dC), ix[c] = i, c += s.cost + dC <= B;
+    }
+    cnt = c;
+    return n;
+}
+#endif
+
 struct FastRng {  // xorshift64*: much cheaper than mt19937_64 in the SA inner loop
     uint64_t s;
     explicit FastRng(uint64_t seed): s(seed ? seed : 88172645463325252ULL) {}
@@ -740,6 +898,9 @@ struct Move {
     bool isSwap;
     int i, j, k;
     uint32_t ru;
+#if HB
+    int hb, xi, xe;  // sweep of X = [xi..xe]: bit 0 right, bit 1 left (0: Metropolis)
+#endif
 };
 // ----
 // Candidate-edge moves (M6): exchange or swap creating a top-K edge by w = S − λR.
@@ -810,6 +971,9 @@ inline bool sampleTargeted(FastRng &r, uint64_t w, const CostLS &st, Move &m) {
         else {     // move the block ending at a to right before b
             m.j = pa, m.k = pb - 1, m.i = max(0, pa - len + 1);
         }
+#if HB && HB_T
+        m.hb = side ? 1 : 2, m.xi = pa + 1, m.xe = pb - 1;  // sweep the stretch between a and b
+#endif
     }
     else {  // pb < pa: exchange [pb..j] and [j+1..pa] so a ends B and b starts A
         m.i = pb, m.k = pa;
@@ -830,6 +994,9 @@ void setMoveMix() {
 inline void sampleAny(FastRng &r, Move &m, const CostLS &st) {
     uint64_t w = r.next();
     bool isSwap;
+#if HB
+    m.hb = 0;
+#endif
     if (fld(w, 0) < thTgt) {
         if (sampleTargeted(r, w, st, m)) return;
         w = r.next();
@@ -852,6 +1019,14 @@ inline void sampleAny(FastRng &r, Move &m, const CostLS &st) {
     m.i = scale16(fld(w2, 1), (uint32_t)(N - lenA - lenB + 1));
     m.j = m.i + lenA - 1;
     m.k = m.j + lenB;
+#if HB
+    if (HB_U >= 100 && HB_2) m.hb = 3;
+    else {
+        const uint64_t w3 = r.next();
+        if (fld(w3, 0) < pct16(HB_U)) m.hb = HB_2 ? 3 : 1 + (int)(fld(w3, 1) & 1);
+    }
+    m.xi = scale16(fld(w2, 1), (uint32_t)(N - lenA + 1)), m.xe = m.xi + lenA - 1;
+#endif
 }
 
 #ifdef LOCAL
@@ -1228,10 +1403,10 @@ vector<int> construct() {
     const double tb = elapsed();
     double done = 0;  // parents expanded so far
     [[maybe_unused]] int wmin = W0;
-    int HB = 4;
-    while ((1 << HB) < 4 * W0) ++HB;
-    vector<uint64_t> hk(1 << HB);
-    vector<int> hs(1 << HB, 0);
+    int HBITS = 4;
+    while ((1 << HBITS) < 4 * W0) ++HBITS;
+    vector<uint64_t> hk(1 << HBITS);
+    vector<int> hs(1 << HBITS, 0);
     int stamp = 0;
     for (int k = 1; k <= N; ++k) {
 #ifndef FIXED_ITERS
@@ -1311,8 +1486,8 @@ vector<int> construct() {
                 sort(ks.begin() + i, ks.begin() + d, lt);
             }
             const Ch &c = ch[ks[i].i];
-            size_t hi = (c.key * 0x9E3779B97F4A7C15ULL) >> (64 - HB);
-            while (hs[hi] == stamp && hk[hi] != c.key) hi = (hi + 1) & ((1 << HB) - 1);
+            size_t hi = (c.key * 0x9E3779B97F4A7C15ULL) >> (64 - HBITS);
+            while (hs[hi] == stamp && hk[hi] != c.key) hi = (hi + 1) & ((1 << HBITS) - 1);
             if (hs[hi] == stamp) continue;  // duplicate (placed set, last)
             const St &p = beam[c.par];
             if (!c.edf) {
@@ -1370,6 +1545,22 @@ vector<int> anneal(const vector<int> &start) {
     FastRng R(SA_SEED);  // -DSA_SEED=... for seed-averaged screening (tools/sweep.py)
     if (TGT_PCT > 0) buildCandidates((double)(QsumM + cur.Gm) * 1e-3);
     setMoveMix();
+#if HB
+    SRt.resize((size_t)N * N);
+    for (int a = 0; a < N; ++a)
+        for (int b = 0; b < N; ++b) SRt[(size_t)b * N + a] = SRm[(size_t)a * N + b];
+    vector<double> hdf(2 * HB_W + 2);
+    vector<int> hix(2 * HB_W + 2);
+    double hbAcc = 0;  // fractional counted iterations of sweeps
+    HBF F(QsumM + cur.Gm);
+    long long nextChk = 0;
+#ifdef LOCAL
+    long long hbChk = 0, hbSw[2] = {0, 0}, hbStay[2] = {0, 0}, hbCand = 0, hbOpt = 0, hbLen = 0;
+    if (const char *ev = getenv("HB_CHECK")) hbChk = atoll(ev);
+    vector<double> cdf(2 * HB_W + 2);
+    vector<int> cix(2 * HB_W + 2);
+#endif
+#endif
 
 #ifdef LOCAL
     long long checkEvery = 0;  // SA_CHECK_EVERY=K: full state check every K iterations (stress)
@@ -1440,8 +1631,35 @@ vector<int> anneal(const vector<int> &start) {
     long long nextResync = RESYNC;
     double frac = 0, runStart = 0, runBestF = curF, lastImp = 0, Trun0 = T0;
     [[maybe_unused]] int restarts = 0;
+    auto accept = [&]() {  // bookkeeping after an applied move
+        ++accepted;
+        curF = fOf(cur.Gm, cur.Em, cur.cost);
+        if (curF > runBestF) runBestF = curF, lastImp = frac;
+        if (curF > bestF) {
+            bestF = curF;
+            best = cur.perm;
+            ++improvedBest;
+        }
+#ifdef LOCAL
+        if (checkEvery > 0 && iters % checkEvery == 0) checkSA(cur, "stress");
+#endif
+        if (accepted >= nextResync) {
+            nextResync += RESYNC;
+#ifdef LOCAL
+            checkSA(cur, "resync");
+#endif
+            cur.cost = costOf(cur.perm);
+            cur.recomputeGE();
+            curF = fOf(cur.Gm, cur.Em, cur.cost);
+        }
+    };
     while (true) {
+#if HB
+        if (iters >= nextChk) {
+            nextChk = iters + 256;
+#else
         if ((iters & 255) == 0) {
+#endif
 #ifdef FIXED_ITERS  // deterministic mode (M7)
             if (iters >= (long long)FIXED_ITERS) break;
             frac = (double)iters / (double)FIXED_ITERS;
@@ -1472,6 +1690,66 @@ vector<int> anneal(const vector<int> &start) {
         ++iters;
         Move m;
         sampleAny(R, m, cur);
+#if HB
+        if (m.hb) {  // heat-bath over stay + every displacement of X (12e(b))
+            if (F.qg != QsumM + cur.Gm) F = HBF(QsumM + cur.Gm);
+            int c = 0, n = 0;
+#ifdef LOCAL
+            if (hbChk > 0 && (hbSw[0] + hbSw[1]) % hbChk == 0) {
+                int cc = 0;
+                if (m.hb & 1) sweepR<true>(cur, m.xi, m.xe, F, cdf.data(), cix.data(), cc);
+                if (m.hb & 2) sweepL<true>(cur, m.xi - 1, m.xe, F, cdf.data(), cix.data(), cc);
+            }
+#endif
+            if (m.hb & 1) n += sweepR<false>(cur, m.xi, m.xe, F, hdf.data(), hix.data(), c);
+            if (m.hb & 2) n += sweepL<false>(cur, m.xi - 1, m.xe, F, hdf.data(), hix.data(), c);
+            hbAcc += HB_C0 + n * HB_C1 - 1;
+            const long long add = (long long)hbAcc;
+            iters += add, hbAcc -= (double)add;
+            double mx = 0;
+            for (int t = 0; t < c; ++t) mx = max(mx, hdf[t]);
+#ifndef EXACTMATH
+            const double iS = ExpTable::SCALE / T;  // weight exp(−min(z, 30)), z = (mx − Δf)/T
+            auto wt = [&](double z) {
+                const double v = min(z * iS, (double)ExpTable::SZ);
+                const int q = (int)v;
+                return EXPT.t[q] + (v - q) * (EXPT.t[q + 1] - EXPT.t[q]);
+            };
+#else
+            auto wt = [&](double z) { return exp(-min(z / T, 30.0)); };
+#endif
+            double tot = wt(mx);
+            for (int t = 0; t < c; ++t) tot += hdf[t] = wt(mx - hdf[t]);
+            double u = (double)m.ru * 0x1p-32 * tot;
+            int pick = 0;
+            for (; pick < c; ++pick)  // stay takes [tot − w_stay, tot)
+                if ((u -= hdf[pick]) < 0) break;
+#ifdef LOCAL
+            ++hbSw[frac >= 0.5], hbCand += n, hbOpt += c, hbLen += m.xe - m.xi + 1;
+#endif
+            if (pick == c) {  // stay
+#ifdef LOCAL
+                ++hbStay[frac >= 0.5];
+#endif
+                continue;
+            }
+            const int v = hix[pick];
+            const int i = v > m.xe ? m.xi : v, j = v > m.xe ? m.xe : m.xi - 1, k = v > m.xe ? v : m.xe;
+            const ll dC = cur.delta(i, j, k);
+            ll dG, dE;
+            cur.deltaGE(i, j, k, dG, dE);
+#ifdef LOCAL
+            if (cur.cost + dC > B || !cur.valid(i, j, k)) {
+                ++hbMis;
+                continue;
+            }
+#endif
+            cur.apply(i, j, k, dC);
+            cur.Gm += dG, cur.Em += dE;
+            accept();
+            continue;
+        }
+#endif
         const ll dC = m.isSwap ? cur.swapDelta(m.i, m.k) : cur.delta(m.i, m.j, m.k);
         if (cur.cost + dC > B) {
             ++budgetRej;
@@ -1499,30 +1777,14 @@ vector<int> anneal(const vector<int> &start) {
         if (m.isSwap) cur.applySwap(m.i, m.k, dC);
         else cur.apply(m.i, m.j, m.k, dC);
         cur.Gm += dG, cur.Em += dE;
-        ++accepted;
 #ifdef LOCAL
         if (m.isSwap) ++swapAccepted;
 #endif
-        curF = fOf(cur.Gm, cur.Em, cur.cost);
-        if (curF > runBestF) runBestF = curF, lastImp = frac;
-        if (curF > bestF) {
-            bestF = curF;
-            best = cur.perm;
-            ++improvedBest;
-        }
-#ifdef LOCAL
-        if (checkEvery > 0 && iters % checkEvery == 0) checkSA(cur, "stress");
-#endif
-        if (accepted >= nextResync) {
-            nextResync += RESYNC;
-#ifdef LOCAL
-            checkSA(cur, "resync");
-#endif
-            cur.cost = costOf(cur.perm);
-            cur.recomputeGE();
-            curF = fOf(cur.Gm, cur.Em, cur.cost);
-        }
+        accept();
     }
+#ifdef LOCAL
+    const double tLoop = elapsed();
+#endif
     checkSA(cur, "end");
 #if POLISH
     if (N >= 3 && candK > 0) {
@@ -1549,7 +1811,11 @@ vector<int> anneal(const vector<int> &start) {
             << swapAccepted << " validRej " << swapValidRej << " | calValid " << calValid << "\n"
             << "SA: start f " << startF << " best f " << bestF << " final f "
             << curF << " time " << tStart << " -> " << elapsed() << " (" << iters / max(1e-9, elapsed() - tStart)
-            << " it/s)  checkFailures " << saCheckFailures << "  restarts " << restarts << "\n";
+            << " it/s)  checkFailures " << saCheckFailures << "  restarts " << restarts << "  loop " << tLoop - tStart << "\n";
+#if HB
+        cerr << "HB: sweeps " << hbSw[0] << " + " << hbSw[1] << " stay " << hbStay[0] << " + " << hbStay[1]
+            << " cand " << hbCand << " opts " << hbOpt << " xlen " << hbLen << " mismatches " << hbMis << "\n";
+#endif
     }
 #endif
     return best;

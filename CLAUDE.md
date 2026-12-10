@@ -9,7 +9,7 @@ Output one valid permutation of N ≤ 500 agents that maximizes a score in [0, 1
 
 ## Layout
 
-- `main.cpp`: the submitted solution. Single file, C++17/20, no non-standard libraries.
+- `main.cpp`: the solution source. Single file, C++17/20, no non-standard libraries. The file submitted to Codeforces is `bin/submit.cpp`, made from it by `tools/strip.py` (U-18, IM-52).
 - `files/local_scorer.cpp`: official scorer. **Never modify.**
 - `files/statement.md`, `files/samples/`: problem statement and the two samples (`.in` / `.ans`). `files/announcement.md`: the contest announcement (dates, prizes, AI allowed; F-28).
 - `tools/`: instance generator and `bench.py` (Python 3). `tools/r3/`: research-round-3 generators, including `plant.py`, which builds constraints around a known good order so the SA can be measured against a reference (IM-41, F-27).
@@ -36,6 +36,7 @@ python tools/make_plant.py                 # tests/plant: 33 planted-reference t
 python tools/make_plantr.py                # tests/plantr: 15 tests (modes iv05/iv25/light/preconly/mixed x 3 seeds) planted around a RANDOM order, no .ans; sweep.py/bench.py --set plantr report points only (PLAN 11c)
 python tools/polish_check.py X.in X.out     # is an order locally optimal for two-candidate segment exchange? (E-54)
 python tools/ap_patch.py X.in X.ap          # assignment + patching order (often invalid: check with bin/main X.ap < X.in)
+python tools/strip.py                       # main.cpp -> bin/submit.cpp, the file to submit (IM-52); check it compiles before submitting
 ```
 
 The shell is Windows (Git Bash / PowerShell). Binaries may need `.exe`.
@@ -47,7 +48,7 @@ The shell is Windows (Git Bash / PowerShell). Binaries may need `.exe`.
 - **Time:** stop the search at about 4.7 s (U-12; was 4.5 s, IM-11) using `std::chrono::steady_clock`. Codeforces judges on Windows, so leave margin.
 - The template's `cin >> t` must stay removed: there is one instance per input.
 - Read input with a fast buffered reader. There are up to 500k real tokens.
-- **Source size:** Codeforces rejects a submission over 65,535 characters (F-32). Keep `main.cpp` (CRLF working copy) below that; check `wc -c main.cpp` before each submission. M10b is 54,884 bytes. Park large experiments on a branch, not in `main.cpp` behind a macro (U-14).
+- **Source size:** Codeforces rejects a submission over 65,535 characters (F-32). Submit `bin/submit.cpp` from `python tools/strip.py` (no `LOCAL` blocks, comments or indentation; it fails at ≥ 64,000 characters), not `main.cpp` (U-18). M12e strips from 61,853 to 37,826 characters. Park rejected experiments on a branch, not in `main.cpp` behind a macro (U-14).
 
 ## Model and effort estimates
 
