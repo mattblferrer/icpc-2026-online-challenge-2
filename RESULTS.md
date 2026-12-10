@@ -15,7 +15,7 @@ To add a submission: add a row to **Submissions**, and a column to **Points per 
 | M9 | `1492d82` | 4.5 s | 889.706 | -0.109 | 35.59 | 97.6 | E-49, F-22 |
 | M9e | `db4e079` | 4.7 s | 889.814 | +0.108 | 35.59 | 112.3 | E-51 |
 | M10b | `47d7ca2` | 4.7 s | 889.961 | +0.147 | 35.60 | 99.8 | E-58 |
-| M11e | uncommitted working copy (M11e, IM-48) | 4.7 s | 889.907 | -0.054 | 35.60 | 100.3 | E-84 |
+| M11e | `5ad6b92` | 4.7 s | 889.907 | -0.054 | 35.60 | 100.3 | E-84 |
 
 M2 and M5a have totals only (no per-test data). Totals from M5b on are sums of the per-test points; the CF page showed 874.194, 889.815 and 889.705 for M5b, M8a and M9.
 
