@@ -72,15 +72,19 @@ int N;
 ll L0, B;
 vector<ll> Qm;               // Q_i * 1000
 vector<ll> O, pin, pout;     // output length, input price, output price
-vector<int> Sm, Rm;          // N*N, S_ij*1000 and R_ij*1000 (row-major: i*N + j)
+vector<int> SRm;             // N*N packed (S_ij*1000) << 13 | (R_ij*1000), row-major i*N + j (M7)
 ll QsumM;                    // sum Q * 1000
 int M;
 vector<int> eu, ev;          // precedence edges eu[k] -> ev[k]
 vector<vector<int>> preds, succs;
 vector<int> lo, hi;          // original intervals, 1-based positions as in the input
 
-inline int S(int a, int b) { return Sm[a * N + b]; }
-inline int R(int a, int b) { return Rm[a * N + b]; }
+// S <= 100000 thousandths needs 17 bits and R <= 1000 needs 10, so both fit in one int32
+// (max 100000·8192 + 1000 < 2^31): one load per edge lookup and half the cache footprint.
+const int SR_SHIFT = 13, SR_MASK = (1 << SR_SHIFT) - 1;
+inline int SRv(int a, int b) { return SRm[a * N + b]; }
+inline int S(int a, int b) { return SRv(a, b) >> SR_SHIFT; }
+inline int R(int a, int b) { return SRv(a, b) & SR_MASK; }
 
 void readInput() {
     Reader in(stdin);
@@ -96,10 +100,9 @@ void readInput() {
         pout[i] = in.readInt();
         QsumM += Qm[i];
     }
-    Sm.assign((size_t)N * N, 0);
-    Rm.assign((size_t)N * N, 0);
-    for (int i = 0; i < N * N; ++i) Sm[i] = (int)in.readMilli();
-    for (int i = 0; i < N * N; ++i) Rm[i] = (int)in.readMilli();
+    SRm.assign((size_t)N * N, 0);
+    for (int i = 0; i < N * N; ++i) SRm[i] = (int)in.readMilli() << SR_SHIFT;
+    for (int i = 0; i < N * N; ++i) SRm[i] |= (int)in.readMilli();
     M = (int)in.readInt();
     eu.resize(M), ev.resize(M);
     preds.assign(N, {}), succs.assign(N, {});
@@ -609,17 +612,20 @@ struct SAState : CostLS {
     // become (π[i−1],π[j+1]), (π[k],π[i]), (π[j],π[k+1]); the outer ones only if they exist.
     void deltaGE(int i, int j, int k, ll& dG, ll& dE) const {
         const int a0 = perm[i], a1 = perm[j], b0 = perm[j + 1], b1 = perm[k];
-        dG = (ll)S(b1, a0) - S(a1, b0);
-        dE = (ll)R(b1, a0) - R(a1, b0);
+        int p = SRv(b1, a0), m = SRv(a1, b0);  // one packed load per edge
+        dG = (ll)(p >> SR_SHIFT) - (m >> SR_SHIFT);
+        dE = (ll)(p & SR_MASK) - (m & SR_MASK);
         if (i > 0) {
             const int x = perm[i - 1];
-            dG += (ll)S(x, b0) - S(x, a0);
-            dE += (ll)R(x, b0) - R(x, a0);
+            p = SRv(x, b0), m = SRv(x, a0);
+            dG += (ll)(p >> SR_SHIFT) - (m >> SR_SHIFT);
+            dE += (ll)(p & SR_MASK) - (m & SR_MASK);
         }
         if (k + 1 < N) {
             const int y = perm[k + 1];
-            dG += (ll)S(a1, y) - S(b1, y);
-            dE += (ll)R(a1, y) - R(b1, y);
+            p = SRv(a1, y), m = SRv(b1, y);
+            dG += (ll)(p >> SR_SHIFT) - (m >> SR_SHIFT);
+            dE += (ll)(p & SR_MASK) - (m & SR_MASK);
         }
     }
     // ΔG and ΔE of the position swap x = π[p], y = π[q], q − p ≥ 2: edges (π[p−1],x),
@@ -628,17 +634,20 @@ struct SAState : CostLS {
     // the inner edges (x,m), (m,y) become (y,m), (m,x): still the same four terms.
     void swapDeltaGE(int p, int q, ll& dG, ll& dE) const {
         const int x = perm[p], y = perm[q], u = perm[p + 1], v = perm[q - 1];
-        dG = (ll)S(y, u) + S(v, x) - S(x, u) - S(v, y);
-        dE = (ll)R(y, u) + R(v, x) - R(x, u) - R(v, y);
+        int p1 = SRv(y, u), p2 = SRv(v, x), m1 = SRv(x, u), m2 = SRv(v, y);  // one load per edge
+        dG = (ll)(p1 >> SR_SHIFT) + (p2 >> SR_SHIFT) - (m1 >> SR_SHIFT) - (m2 >> SR_SHIFT);
+        dE = (ll)(p1 & SR_MASK) + (p2 & SR_MASK) - (m1 & SR_MASK) - (m2 & SR_MASK);
         if (p > 0) {
             const int a = perm[p - 1];
-            dG += (ll)S(a, y) - S(a, x);
-            dE += (ll)R(a, y) - R(a, x);
+            p1 = SRv(a, y), m1 = SRv(a, x);
+            dG += (ll)(p1 >> SR_SHIFT) - (m1 >> SR_SHIFT);
+            dE += (ll)(p1 & SR_MASK) - (m1 & SR_MASK);
         }
         if (q + 1 < N) {
             const int w = perm[q + 1];
-            dG += (ll)S(x, w) - S(y, w);
-            dE += (ll)R(x, w) - R(y, w);
+            p1 = SRv(x, w), m1 = SRv(y, w);
+            dG += (ll)(p1 >> SR_SHIFT) - (m1 >> SR_SHIFT);
+            dE += (ll)(p1 & SR_MASK) - (m1 & SR_MASK);
         }
     }
 };
@@ -655,10 +664,38 @@ inline double fOf(ll Gm, ll Em, ll cost) {
 inline double deltaF(ll qgM, ll dG, ll dE, ll dC) {
     double dg;
     if (dG == 0) dg = 0;
-    else if (qgM > 0 && qgM + dG > 0) dg = log1p((double)dG / (double)qgM);
+    else if (qgM > 0 && qgM + dG > 0) {
+#ifndef EXACTMATH
+        const double x = (double)dG / (double)qgM;
+        // ln(1+x) series to x^4: error <= |x|^5/5 < 1e-9 for |x| < 0.02 (M7); else exact.
+        dg = fabs(x) < 0.02 ? x * (1 - x * (0.5 - x * (1.0 / 3 - x * 0.25))) : log1p(x);
+#else
+        dg = log1p((double)dG / (double)qgM);
+#endif
+    }
     else dg = lnQG(qgM + dG) - lnQG(qgM);
     return dg - (double)dC / (double)B - 0.002e-3 * (double)dE;
 }
+
+#ifndef EXACTMATH
+// exp(−z) for z in [0, 30] by linear interpolation in a 4096-entry table (relative error
+// < 3e-5): only used for the Metropolis test, where it just shifts acceptance slightly (M7).
+struct ExpTable {
+    static constexpr int SZ = 4096;
+    static constexpr double ZMAX = 30.0, SCALE = SZ / ZMAX;
+    double t[SZ + 2];
+    ExpTable() {
+        for (int i = 0; i <= SZ + 1; ++i) t[i] = exp(-(double)i / SCALE);
+    }
+};
+const ExpTable EXPT;
+inline double fastExpNeg(double z) {
+    const double u = z * ExpTable::SCALE;
+    const int i = (int)u;
+    if (i >= ExpTable::SZ) return 0.0;
+    return EXPT.t[i] + (u - i) * (EXPT.t[i + 1] - EXPT.t[i]);
+}
+#endif
 
 struct FastRng {  // xorshift64*: much cheaper than mt19937_64 in the SA inner loop
     uint64_t s;
@@ -911,9 +948,14 @@ vector<int> anneal(const vector<int>& start) {
     long long nextResync = RESYNC;
     while (true) {
         if ((iters & 255) == 0) {
+#ifdef FIXED_ITERS  // deterministic mode (M7): fixed iteration budget, output independent of speed
+            if (iters >= (long long)FIXED_ITERS) break;
+            double frac = (double)iters / (double)FIXED_ITERS;
+#else
             double now = elapsed();
             if (now >= TIME_LIMIT) break;
             double frac = (now - tStart) / span;
+#endif
             T = T0 * pow(T_END / T0, frac);
         }
         ++iters;
@@ -930,7 +972,11 @@ vector<int> anneal(const vector<int>& start) {
         double df = deltaF(QsumM + cur.Gm, dG, dE, dC);
         if (df < 0) {
             if (df < -30 * T) continue;
+#ifndef EXACTMATH
+            if (R.unit() >= fastExpNeg(-df / T)) continue;
+#else
             if (R.unit() >= exp(df / T)) continue;
+#endif
         }
         if (m.isSwap ? !cur.swapValid(m.i, m.k) : !cur.valid(m.i, m.j, m.k)) {
             ++validRej;
