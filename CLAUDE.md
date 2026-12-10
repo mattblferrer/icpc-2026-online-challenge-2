@@ -31,6 +31,9 @@ python tools/bench.py --ab bin/main_best.exe --pin 0,2,4,6   # timed A/B, pinned
 python tools/sweep.py base="" v1="-DFOO=1" --seeds 2   # deterministic parallel screen (FIXED_ITERS, 22 threads, IM-28)
 python tools/speed.py bin/fx_old.exe bin/fx_new.exe     # time FIXED_ITERS builds, flag output diffs (IM-27)
 g++ -O2 -std=c++17 -DTLIM=45 main.cpp -o bin/main_long45.exe   # long-run reference (bench with --timeout 70)
+python tools/make_diag.py                   # tests/diag: cost-flat, unconstrained instances (IM-38, F-23)
+python tools/polish_check.py X.in X.out     # is an order locally optimal for two-candidate segment exchange? (E-54)
+python tools/ap_patch.py X.in X.ap          # assignment + patching order (often invalid: check with bin/main X.ap < X.in)
 ```
 
 The shell is Windows (Git Bash / PowerShell). Binaries may need `.exe`.

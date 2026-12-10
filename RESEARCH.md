@@ -57,6 +57,49 @@ Swap adjacent blocks A = π[i..j] and B = π[j+1..k]:
 4. **No test probing** or per-test fingerprinting: the final tests are fresh seeds, and it's against the spirit of the contest.
 5. **Score fidelity:** never optimize a simplified objective. f must stay the exact log-score, which IM-1 already requires.
 
+## 5. Round 2 (2026-12-10, after M9e): where is the remaining headroom?
+
+**Question.** M9e ran ≈ 1.3× M8a's iterations on CF and scored exactly the same (E-51). Locally, 2× iterations still gain on random, edge and conflict (E-40). E-52 rules out the RNG change as the reason. So either the CF tests are converged for our SA, or our local families miss a regime that the CF tests contain.
+
+### 5.1 Local diagnostics (E-52 to E-55, F-23, F-24; tools in IM-38)
+
+- **Constrained instances (all local families):** the SA end state is a local optimum for a stronger neighborhood: segment exchange where two of the three new edges come from the candidate lists. That held on 27 of 27 N = 500 tests (E-54). Together with F-17 (window-optimal up to L = 14) and E-42 (restarts reach the same attractor), local search around the SA result has nothing left to find on these families.
+- **Cost-flat, unconstrained instances (O = 0, no precedence, full intervals):** a different picture (F-23). Here:
+  - the SA ends 0.7–0.8% below a local optimum (E-54);
+  - its end temperature is too hot (T_end/T0 1e-3 gives +0.83%, E-55);
+  - a simple assignment + patching construction beats it by +1.0–1.7% (E-53).
+  
+  The SA cannot improve the patched order even at a low start temperature, and 4× iterations give only +0.05–0.37%. The gap needs *both* conditions: with the cost term or the constraints kept, the SA converges and a cooler end hurts.
+- **CF signature (F-24):** CF's run-to-run noise (≈ 0.28% per run) looks like our random and edge families, but its iteration gain (≈ 0) does not. Every CF test gained or stayed equal when M8a made the end hotter, which argues against many CF tests being cost-flat and unconstrained. Whether *some* are is unknown. The statement promises "controlled families in which each of these three order-dependent terms matters", and a gain-only family without constraints would be one.
+
+### 5.2 Literature and practice
+
+- **Random asymmetric TSP is a patching problem, not a local-search problem.** In the DIMACS ATSP experiments (Cirasella, Johnson, McGeoch, Zhang, ALENEX 2001; Johnson et al., the ATSP chapter of *The TSP and Its Variations*), no algorithm dominated across instance classes. The best tours came from Zhang's assignment-based truncated branch-and-bound / patching or from an iterated Kanellakis–Papadimitriou local search, and plain 3-opt-style local search was weaker on random-matrix instances. This matches E-53: on random S, the assignment solution is nearly a path already, and 3-edge moves can't reach that structure. Each improving edge forces in a random edge elsewhere.
+- **Candidate sets.** LKH's α-nearness candidates beat nearest-neighbor lists. For an ATSP the natural analogue is the reduced cost from the assignment problem (W_ij − u_i − v_j). LKH-3 handles SOP and TSPTW directly. Together with ACS + SA on SOP-3-exchange (Skinderowicz) it holds most SOPLIB best-known solutions. A 2023 hybrid runs parallel branch-and-bound alongside LKH for SOP.
+- **Tree search for SOP (Libralesso et al.).** Iterative beam search (width 1, 2, 4, …) with *prefix equivalence* (same set and same last node: keep the better prefix) found new best-known solutions on 6 of 7 open SOPLIB instances within 600 s. It is strongest at dense precedence and fails at 1% density, where pruning is weak. In 2291A the cost of a prefix depends on its order, but the context it leaves for the suffix depends only on its set, so the same dominance is exact for the linearized f.
+- **Annealing schedule practice.**
+  - Exponential cooling with T_end low enough that worsening moves are no longer accepted at the end. "Below 0.01" in normalized units (Minaiev's notes); otherwise the run's end is wasted.
+  - Several short runs can beat one long run on small instances, but this has to be checked per problem (for us it didn't help: E-42, E-36).
+  - Adaptive schedules such as the *modified Lam* schedule steer the temperature to a target acceptance rate (≈ 1.0 → 0.44 over the first 15%, hold to 65%, then → 0). That is one way to get a per-instance end temperature. It is reported to be sensitive to the cost scale and slow to settle.
+- **Parallel tempering** was more consistent than SA on TSP in one study, but not clearly better than a tuned SA. With one core, the replicas would split our iterations (parked, IR-11).
+- **Contest practice.** SA and beam search are the two core techniques (Psyho). Problem-specific construction often matters more than SA tuning.
+
+### 5.3 Ideas and verdicts
+
+| Idea | Evidence | Verdict |
+| --- | --- | --- |
+| Cost-flat / unconstrained test family | F-23: the regime exists and is absent from every local set | **Do first** (PLAN 10a): needed to measure anything below |
+| End-game polish: two-candidate segment exchange after SA | +0.71–0.84% on cost-flat N = 500, 0 moves on every constrained test (E-54); costs milliseconds | **Plausible, low risk** (PLAN 10b) |
+| Per-instance end temperature (acceptance-rate rule, pilot, or modified Lam) | E-55: +0.8% where cost is flat and unconstrained, −0.5 to −0.8 on tune if applied globally | **Plausible, needs a reliable regime test** (PLAN 10c) |
+| Assignment + patching start (Hungarian O(N³) + Karp patching) | +0.5–1.7% over SA on cost-flat, unconstrained instances (E-53); invalid on every constrained local test | **Plausible for that regime only** (PLAN 10d) |
+| Assignment reduced-cost candidate lists (α-nearness analogue) | Literature (LKH); candidate tweaks were neutral on constrained families (E-31, E-38) | **Speculative** (PLAN 10e) |
+| Different RNG | E-52: no per-iteration gain | Rejected (IR-9) |
+| Globally cooler end | E-55: −0.5 to −0.8 on tune | Rejected (IR-10) |
+| Parallel tempering | One core; same attractor (E-42); no clear win in the literature | Parked (IR-11) |
+| Beam search with prefix dominance | Tight families already window-optimal (F-17, E-54); large component | Parked (IR-12) |
+
+**Bottom line.** On constrained instances like our local families the SA looks converged, both to its own neighborhoods and to the stronger ones tried here. The only measurable headroom is in the cost-flat, unconstrained regime, which the CF preliminary set may or may not contain. M10 targets that regime with changes that cost nothing elsewhere (10b), or that can be gated per instance (10c, 10d). A CF submission of 10b can then show whether the regime is there (PLAN 10f).
+
 ## Sources
 
 - [ICPC Challenge (Challenge 1) announcement](https://codeforces.com/blog/entry/155646)
@@ -68,3 +111,15 @@ Swap adjacent blocks A = π[i..j] and B = π[j+1..k]:
 - [Libralesso et al., tree search for SOP (arXiv 1911.12427)](https://arxiv.org/pdf/1911.12427)
 - [ILS for single-machine scheduling with sequence-dependent setups](https://research.polyu.edu.hk/en/publications/iterated-local-search-for-single-machine-scheduling-with-sequence/)
 - [ILS with variable-length block insertion (arXiv 1501.05882)](https://arxiv.org/pdf/1501.05882v2)
+- [Minaiev, notes on simulated annealing](https://bminaiev.github.io/simulated-annealing)
+- [Libralesso et al., tree search for SOP (HTML version)](https://ar5iv.arxiv.org/html/1911.12427)
+- [Parallel B&B + LKH for SOP (2023)](https://par.nsf.gov/servlets/purl/10463085)
+- [Cirasella, Johnson, McGeoch, Zhang: the ATSP, algorithms, instance generators and tests (ALENEX 2001)](https://profiles.wustl.edu/en/publications/the-asymmetric-traveling-salesman-problem-algorithms-instance-gen/)
+- [Johnson et al., Experimental analysis of heuristics for the ATSP](https://repository.royalholloway.ac.uk/items/3bad85cf-26b3-ed3c-d331-cf4b1e81f7de/7)
+- [Savelsbergh, k-exchange local search with time windows and precedence](https://repub.eur.nl/pub/1485/eur-few-cs-92-05.pdf)
+- [Glover, TSP heuristics: ejection chains](https://leeds-faculty.colorado.edu/glover/fred%20pubs/429%20-%20TSP%20-%20problem%20heuristics%20-%20leading%20methods,%20implementations,%20latest%20advances.pdf)
+- [Wang, Hyman, Percus, Caflisch: parallel tempering for the TSP](https://www.osti.gov/servlets/purl/960503)
+- [Hybrid parallel tempering and SA](https://impact.ornl.gov/en/publications/hybrid-parallel-tempering-and-simulated-annealing-method/)
+- [Lam-like annealing schedule (lecture code)](https://www.cs.put.poznan.pl/mkomosinski/lectures/optimization/extras/LamLikeAnnealing.cpp)
+- [Variable annealing length and parallelism in SA (modified Lam discussion, arXiv 1709.02877)](https://arxiv.org/abs/1709.02877)
+- [Psyho's tips for programming contests](https://adamstelmaszczyk.github.io/2023/09/06/psyhos-tips-for-programming-contests.html)
