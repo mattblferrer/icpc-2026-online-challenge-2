@@ -1239,7 +1239,7 @@ vector<int> polishOrder(const vector<int> &start, double deadline) {
 // ----
 // AP-guided beam construction (M11e, IM-48; M12e fast exact rewrite, IM-51). AP reduced costs
 // rc on arcs S − λR; children: forced agent, else the K smallest rc(last, ·) plus the EDF pick;
-// score = Σrc/(1000(Q+G)) + κ·LB/B (LB: prefix cost + Smith bound, pruned > B).
+// score = (Σrc + orphan bound × CONS_OP%)/(1000(Q+G)) + κ·LB/B (LB: prefix cost + Smith bound, pruned > B).
 #ifndef CONS
 #define CONS 1
 #endif
@@ -1256,7 +1256,7 @@ vector<int> polishOrder(const vector<int> &start, double deadline) {
 #define CONS_K 8
 #endif
 #ifndef CONS_KAPPA
-#define CONS_KAPPA 1.0
+#define CONS_KAPPA 1.4  // 12e(c), E-107 (M12e(b): 1.0)
 #endif
 #ifndef CONS_SW
 #define CONS_SW 1  // 1: SA switches to the construction at frac CONS_SWF, T × CONS_TM (IM-48)
@@ -1268,10 +1268,10 @@ vector<int> polishOrder(const vector<int> &start, double deadline) {
 #define CONS_TM 0.1
 #endif
 #ifndef CONS_OP
-#define CONS_OP 0  // % weight of the orphan lower bound on future regret in the beam score (12e(c))
+#define CONS_OP 300  // % weight of the orphan lower bound on future regret in the beam score, 0 = off (IM-54, E-107)
 #endif
 #ifndef CONS_OPM
-#define CONS_OPM 0  // orphan bound: 0 max(in, out), 1 in, 2 out, 3 (in + out) / 2
+#define CONS_OPM 3  // orphan bound: 0 max(in, out), 1 in, 2 out, 3 (in + out) / 2
 #endif
 double consRes = 0;   // extra SA stop reserve: polish of the construction
 vector<int> consOrd;  // valid construction or empty
