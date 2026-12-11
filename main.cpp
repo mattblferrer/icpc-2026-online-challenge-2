@@ -1267,6 +1267,12 @@ vector<int> polishOrder(const vector<int> &start, double deadline) {
 #ifndef CONS_TM
 #define CONS_TM 0.1
 #endif
+#ifndef CONS_OP
+#define CONS_OP 0  // % weight of the orphan lower bound on future regret in the beam score (12e(c))
+#endif
+#ifndef CONS_OPM
+#define CONS_OPM 0  // orphan bound: 0 max(in, out), 1 in, 2 out, 3 (in + out) / 2
+#endif
 double consRes = 0;   // extra SA stop reserve: polish of the construction
 vector<int> consOrd;  // valid construction or empty
 #if CONS
@@ -1336,6 +1342,22 @@ vector<int> construct() {
     }
     auto rc = [&](int x, int y) { return A[(size_t)x * n + y]; };
     const double fG = 1.0 / (1000.0 * (Q + G));
+#if CONS_OP
+    // Orphans (12e(c)): a column y whose AP predecessor sp[y] has used its out-arc elsewhere needs a non-AP
+    // in-arc, ≥ pIn[y]; a row x whose AP successor su[x] is placed needs a non-AP out-arc, ≥ pOut[x]. Node N:
+    // row = start (used from k = 2), column = end (unplaced until k = N). Both sums bound the future regret.
+    vector<int> sp(n);
+    for (int x = 0; x < n; ++x) sp[su[x]] = x;
+    vector<double> pIn(n, 0), pOut(n, 0);
+    for (int y = 0; y < n; ++y) {
+        double a = 1e18, b = 1e18;
+        for (int x = 0; x < n; ++x) {
+            if (x != sp[y] && al[(size_t)x * n + y]) a = min(a, rc(x, y));
+            if (x != su[y] && al[(size_t)y * n + x]) b = min(b, rc(y, x));
+        }
+        pIn[y] = a < 1e17 ? max(0.0, a) : 0, pOut[y] = b < 1e17 ? max(0.0, b) : 0;
+    }
+#endif
     ll constC = 0, pu0 = 0, acc = 0;
     for (int v = 0; v < N; ++v) constC += L0 * pin[v] + pout[v] * O[v], pu0 += pin[v];
     // Ranks: so = Smith order, eo = EDF order (by tr first). State sets are bitsets over ranks.
@@ -1365,6 +1387,9 @@ vector<int> construct() {
         double reg, sc;
         ll cp, so, pu, sm;  // prefix cost − constC, ΣO placed, Σpin unplaced, Smith cost of the unplaced
         uint64_t h;
+#if CONS_OP
+        double oi, oo;  // Σ pIn over in-orphans, Σ pOut over out-orphans
+#endif
     };
     struct Ch {
         double sc, reg;
@@ -1372,6 +1397,9 @@ vector<int> construct() {
         ll cp, sm;
         uint64_t key;
         bool edf;
+#if CONS_OP
+        double oi, oo;
+#endif
     };
     struct Key {
         double sc;
@@ -1408,6 +1436,13 @@ vector<int> construct() {
     vector<uint64_t> hk(1 << HBITS);
     vector<int> hs(1 << HBITS, 0);
     int stamp = 0;
+#if CONS_OP
+#ifdef LOCAL
+#ifdef CONS_OPCHK
+    long long opChk = 0, opMis = 0;
+#endif
+#endif
+#endif
     for (int k = 1; k <= N; ++k) {
 #ifndef FIXED_ITERS
         // Width from the time left at the measured time per parent (fixed under FIXED_ITERS).
@@ -1471,7 +1506,24 @@ vector<int> construct() {
                 c.sm = s.sm - pin[v] * aO - O[v] * (s.pu - aP - pin[v]);
                 const ll lb = constC + c.cp + (s.so + O[v]) * (s.pu - pin[v]) + c.sm;
                 if (lb > B) continue;  // budget pruning
+#if CONS_OP
+                {  // arc L→v: column v and row L become used
+                    const int L = s.last;
+                    auto pl = [&](int a) { return !(s.ue[er[a] >> 6] >> (er[a] & 63) & 1); };  // agent placed
+                    double oi = s.oi, oo = s.oo;
+                    const int x = sp[v], y = su[L];
+                    if (x != L && (x == N || pl(x))) oi -= pIn[v];       // v was an in-orphan
+                    if (y != v && (y == N || !pl(y))) oi += pIn[y];      // L's AP successor loses its in-arc
+                    if (y != N && pl(y)) oo -= pOut[L];                  // L was an out-orphan
+                    if (x != L && x != N && x != v && !pl(x)) oo += pOut[x];  // v's AP predecessor loses its out-arc
+                    if (k == N) oi = oo = 0;
+                    c.oi = oi, c.oo = oo;
+                    const double fut = CONS_OPM == 0 ? max(oi, oo) : CONS_OPM == 1 ? oi : CONS_OPM == 2 ? oo : 0.5 * (oi + oo);
+                    c.sc = (c.reg + CONS_OP * 0.01 * fut) * fG + CONS_KAPPA * (double)lb / (double)B;
+                }
+#else
                 c.sc = c.reg * fG + CONS_KAPPA * (double)lb / (double)B;
+#endif
                 c.key = (s.h ^ zb[v]) ^ zl[v], c.edf = v == e;
                 ks.push_back({c.sc, (uint32_t)pi << 9 | v, (uint32_t)ch.size()}), ch.push_back(c);
             }
@@ -1512,6 +1564,24 @@ vector<int> construct() {
             nv.push_back(c.v), np.push_back(p.nd), t.nd = (int)nv.size() - 1;
             t.last = c.v, t.reg = c.reg, t.cp = c.cp, t.sm = c.sm, t.sc = c.sc;
             t.so += O[c.v], t.pu -= pin[c.v], t.h ^= zb[c.v];
+#if CONS_OP
+            t.oi = c.oi, t.oo = c.oo;
+#ifdef LOCAL
+#ifdef CONS_OPCHK
+            if (k < N) {  // brute recomputation of both orphan sums
+                auto pl = [&](int a) { return !(t.ue[er[a] >> 6] >> (er[a] & 63) & 1); };
+                auto rowUsed = [&](int x) { return x == N ? true : pl(x) && x != t.last; };
+                double bi = 0, bo = 0;
+                for (int y = 0; y <= N; ++y)
+                    if ((y == N || !pl(y)) && rowUsed(sp[y])) bi += pIn[y];
+                for (int x = 0; x < N; ++x)
+                    if ((!pl(x) || x == t.last) && su[x] < N && pl(su[x])) bo += pOut[x];
+                ++opChk;
+                if (fabs(bi - t.oi) > 1e-6 * (1 + fabs(bi)) || fabs(bo - t.oo) > 1e-6 * (1 + fabs(bo))) ++opMis;
+            }
+#endif
+#endif
+#endif
             nb.push_back(t);
         }
         if (nb.empty()) return {};
@@ -1527,6 +1597,11 @@ vector<int> construct() {
 #ifdef LOCAL
     cerr << fixed << setprecision(6) << "construct: W " << W0 << " min " << wmin << " best pts " << bestP
         << " states " << beam.size() << " t=" << elapsed() << "\n";
+#if CONS_OP
+#ifdef CONS_OPCHK
+    cerr << "orphan check: " << opChk << " states, " << opMis << " mismatches\n";
+#endif
+#endif
 #endif
     return best;
 }
