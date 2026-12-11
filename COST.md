@@ -52,6 +52,7 @@ Milestone numbers match PLAN.md §7.
 | 13g | Quick checks after the beam (IM-58, E-120 to E-122) and `tools/iab.py`: screens, A/Bs, checks, docs | Opus / medium | Opus 5.5 (main session, no agents) | 68 in, 24.0k out, 3.73M cache read, 98.3k cache write | **$2.01** | From scripts/cost.py. |
 | 13h | Position-priced beam (IM-60, IM-61, E-124 to E-129, IR-23, IR-24): oracle, lab prototypes, port to `main.cpp`, A/Bs, checks, docs | Opus / xhigh | Opus 5.5 (main session, no agents) | 196 in, 221.7k out, 20.71M cache read, 553.8k cache write | **$13.01** | Matches the estimate. Measured with `cost.py since 13h` before the doc edits. |
 | 13j | Beam-or-SA rule uses the budget (IM-62, E-131, E-132); `submit.cpp` moved (U-26) | Opus / medium | Opus 5.5 (main session, no agents) | 48 in, 11.2k out, 2.33M cache read, 86.0k cache write (plus a little Sonnet 5.5) | **$1.44** | Matches the estimate. Measured with `cost.py since m13j` before the doc edits. |
+| 13i | Speed pass on the priced beam (IM-63, F-50, E-134 to E-137): profile, pruned passes, beam rewrite, price schedule, A/Bs, checks, docs | Opus / high | Opus 5.5 (main session, no agents) | 130 in, 99.9k out, 13.27M cache read, 224.6k cache write | **$6.45** | Matches the estimate. Measured with `cost.py since 13i` before the last doc edits. |
 
 ## Other tasks
 
