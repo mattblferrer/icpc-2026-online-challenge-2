@@ -49,7 +49,7 @@ The shell is Windows (Git Bash / PowerShell). Binaries may need `.exe`.
 - **Time:** stop the search at about 4.7 s (U-12; was 4.5 s, IM-11) using `std::chrono::steady_clock`. Codeforces judges on Windows, so leave margin.
 - The template's `cin >> t` must stay removed: there is one instance per input.
 - Read input with a fast buffered reader. There are up to 500k real tokens.
-- **Source size:** Codeforces rejects a submission over 65,535 characters (F-32). Submit `submit.cpp` from `python tools/strip.py` (no `LOCAL` blocks, comments, indentation or spaces around operators; it fails at ≥ 64,000 characters), not `main.cpp` (U-18). 13i strips from 121,684 to 63,969 characters, so new code needs old code removed first. Park rejected experiments on a branch, not in `main.cpp` behind a macro (U-14).
+- **Source size:** Codeforces rejects a submission over 65,535 characters (F-32). Submit `submit.cpp` from `python tools/strip.py` (no `LOCAL` blocks, comments, indentation or spaces around operators, settings replaced by their values, so it takes no `-D` flags; it fails at ≥ 64,000 characters), not `main.cpp` (U-18). 13i strips from 121,684 to 59,607 characters (IM-64). Joining lines, shorter names and macros are parked until space runs out (U-33); Codeforces forbids obfuscated code (F-56), so ask the user first. Park rejected experiments on a branch, not in `main.cpp` behind a macro (U-14).
 
 ## Model and effort estimates
 

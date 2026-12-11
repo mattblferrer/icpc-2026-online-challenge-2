@@ -153,10 +153,7 @@ fwrite(s.data(),1,s.size(),stdout);
 }
 const auto T_START=chrono::steady_clock::now();
 inline double elapsed(){return chrono::duration<double>(chrono::steady_clock::now()-T_START).count();}
-#ifndef TLIM
-#define TLIM 4.7
-#endif
-const double TIME_LIMIT=TLIM;
+const double TIME_LIMIT=4.7;
 mt19937_64 rng(20261210);
 ll costOf(const vector<int> &perm){
 ll context=L0,cost=0;
@@ -281,28 +278,19 @@ if(rem[s]==0)avail.push_back(s);
 }
 return perm;
 }
-#ifndef HB
-#define HB 1
-#endif
-#if HB
 vector<int>SRt;
-#endif
 struct CostLS{
 vector<int>perm,pos;
 vector<ll>PO,PP;
 vector<int>slR,slL;
-#if HB
 vector<int>ed;
-#endif
 ll cost=0;
 void init(const vector<int> &p){
 perm=p;
 pos.assign(N,0);
 PO.assign(N+1,0),PP.assign(N+1,0);
 slR.assign(N,0),slL.assign(N,0);
-#if HB
 ed.assign(N,0);
-#endif
 refresh(0,N-1);
 cost=costOf(perm);
 }
@@ -315,9 +303,7 @@ PP[p+1]=PP[p]+pin[a];
 slR[p]=hi[a]-1-p;
 slL[p]=p-(lo[a]-1);
 }
-#if HB
 for(int p=max(0,from-1),e=min(N-2,to);p<=e;++p)ed[p]=SRv(perm[p],perm[p+1]);
-#endif
 }
 ll delta(int i,int j,int k)const{
 ll SOA=PO[j+1]-PO[i],SPA=PP[j+1]-PP[i];
@@ -549,17 +535,12 @@ inline double deltaF(ll qgM,ll dG,ll dE,ll dC){
 double dg;
 if(dG==0)dg=0;
 else if(qgM>0&&qgM+dG>0){
-#ifndef EXACTMATH
 const double x=(double)dG/(double)qgM;
 dg=fabs(x)<0.02?x*(1-x*(0.5-x*(1.0/3-x*0.25))):log1p(x);
-#else
-dg=log1p((double)dG/(double)qgM);
-#endif
 }
 else dg=lnQG(qgM+dG)-lnQG(qgM);
 return dg-(double)dC/(double)B-0.002e-3*(double)dE;
 }
-#ifndef EXACTMATH
 struct ExpTable{
 static constexpr int SZ=4096;
 static constexpr double ZMAX=30.0,SCALE=SZ/ZMAX;
@@ -575,26 +556,6 @@ const int i=(int)u;
 if(i>=ExpTable::SZ)return 0.0;
 return EXPT.t[i]+(u-i)*(EXPT.t[i+1]-EXPT.t[i]);
 }
-#endif
-#if HB
-#ifndef HB_U
-#define HB_U 50
-#endif
-#ifndef HB_2
-#define HB_2 0
-#endif
-#ifndef HB_T
-#define HB_T 1
-#endif
-#ifndef HB_W
-#define HB_W 64
-#endif
-#ifndef HB_C0
-#define HB_C0 2.25
-#endif
-#ifndef HB_C1
-#define HB_C1 0.25
-#endif
 long long hbMis=0;
 struct HBF{
 ll qg;
@@ -605,11 +566,7 @@ double dg=0;
 if(dG!=0){
 if(qg>0&&qg+dG>0){
 const double x=(double)dG*iq;
-#ifndef EXACTMATH
 dg=fabs(x)<0.02?x*(1-x*(0.5-x*(1.0/3-x*0.25))):log1p(x);
-#else
-dg=log1p(x);
-#endif
 }
 else dg=lnQG(qg+dG)-lnQG(qg);
 }
@@ -619,7 +576,7 @@ return dg-(double)dC*ib-0.002e-3*(double)dE;
 template<bool CHK>
 int sweepR(const SAState&s,int i,int j,const HBF&F,double*df,int*ix,int&cnt){
 if(j>=N-1)return 0;
-const int lenA=j-i+1,kc=min(N-1,j+HB_W);
+const int lenA=j-i+1,kc=min(N-1,j+64);
 int msl=INT_MAX;
 for(int p=i;p<=j;++p)
 if((msl=min(msl,s.slR[p]))<=0)return 0;
@@ -667,7 +624,7 @@ return n;
 template<bool CHK>
 int sweepL(const SAState&s,int j,int k,const HBF&F,double*df,int*ix,int&cnt){
 if(j<0)return 0;
-const int lenB=k-j,ic=max(0,j+1-HB_W);
+const int lenB=k-j,ic=max(0,j+1-64);
 int msl=INT_MAX;
 for(int p=j+1;p<=k;++p)
 if((msl=min(msl,s.slL[p]))<=0)return 0;
@@ -711,7 +668,6 @@ df[c]=F(dG,dE,dC),ix[c]=i,c+=s.cost+dC<=B;
 cnt=c;
 return n;
 }
-#endif
 struct FastRng{
 uint64_t s;
 explicit FastRng(uint64_t seed):s(seed?seed:88172645463325252ULL){}
@@ -720,74 +676,33 @@ s^=s>>12,s^=s<<25,s^=s>>27;
 return s*2685821657736338717ULL;
 }
 };
-#ifndef SWAP_PCT_V
-#define SWAP_PCT_V 25
-#endif
-#ifndef L1
-#define L1 15
-#endif
-#ifndef L2
-#define L2 35
-#endif
-#ifndef L3
-#define L3 65
-#endif
-#ifndef LMAX
-#define LMAX 100
-#endif
-#ifndef D1
-#define D1 50
-#endif
-#ifndef D2
-#define D2 80
-#endif
-#ifndef D3
-#define D3 95
-#endif
-#ifndef T0MUL
-#define T0MUL 1.0
-#endif
-#ifndef TENDR
-#define TENDR 3e-2
-#endif
-const uint32_t SWAP_PCT=SWAP_PCT_V;
+const uint32_t SWAP_PCT=25;
 inline uint32_t fld(uint64_t w,int f){return(uint32_t)(w>>(16*f))&0xFFFFu;}
 inline int scale16(uint32_t u,uint32_t n){return(int)((u*n)>>16);}
 constexpr uint32_t pct16(uint32_t p){return(p<<16)/100;}
 inline int lenOf(uint32_t u,uint32_t v){
-if(u<pct16(L1))return 1;
-if(u<pct16(L2))return 2+scale16(v,3);
-if(u<pct16(L3))return 5+scale16(v,8);
-return 13+scale16(v,LMAX-12);
+if(u<pct16(15))return 1;
+if(u<pct16(35))return 2+scale16(v,3);
+if(u<pct16(65))return 5+scale16(v,8);
+return 13+scale16(v,100-12);
 }
 inline int distOf(uint32_t u,uint32_t v){
-if(u<pct16(D1))return 2+scale16(v,3);
-if(u<pct16(D2))return 5+scale16(v,12);
-if(u<pct16(D3))return 17+scale16(v,48);
+if(u<pct16(50))return 2+scale16(v,3);
+if(u<pct16(80))return 5+scale16(v,12);
+if(u<pct16(95))return 17+scale16(v,48);
 return 65+scale16(v,436);
 }
 struct Move{
 bool isSwap;
 int i,j,k;
 uint32_t ru;
-#if HB
 int hb,xi,xe;
-#endif
 };
-#ifndef TGT_PCT_V
-#define TGT_PCT_V 50
-#endif
-#ifndef TGT_K
-#define TGT_K 10
-#endif
-#ifndef TGT_SWAP
-#define TGT_SWAP 25
-#endif
-const uint32_t TGT_PCT=TGT_PCT_V;
+const uint32_t TGT_PCT=50;
 vector<int>candSucc,candPred;
 int candK=0;
 void buildCandidates(double qgReal){
-candK=min(TGT_K,N-1);
+candK=min(10,N-1);
 candSucc.assign((size_t)N*max(candK,1),0);
 candPred.assign((size_t)N*max(candK,1),0);
 if(candK<=0)return;
@@ -817,7 +732,7 @@ else b=x,a=candPred[(size_t)x*candK+t];
 const int pa=st.pos[a],pb=st.pos[b];
 if(pb==pa+1)return false;
 const bool side=g&0x4000u;
-if((g&0x3FFFu)<(TGT_SWAP<<14)/100){
+if((g&0x3FFFu)<(25<<14)/100){
 int p,q;
 if(side)p=pa+1,q=pb;
 else p=pb-1,q=pa;
@@ -838,9 +753,7 @@ m.i=pa+1,m.j=pb-1,m.k=min(N-1,pb+len-1);
 else{
 m.j=pa,m.k=pb-1,m.i=max(0,pa-len+1);
 }
-#if HB && HB_T
 m.hb=side?1:2,m.xi=pa+1,m.xe=pb-1;
-#endif
 }
 else{
 m.i=pb,m.k=pa;
@@ -858,9 +771,7 @@ thSwap=thTgt+(uint32_t)(((uint64_t)(65536-thTgt)*thSwapFb)>>16);
 inline void sampleAny(FastRng&r,Move&m,const CostLS&st){
 uint64_t w=r.next();
 bool isSwap;
-#if HB
 m.hb=0;
-#endif
 if(fld(w,0)<thTgt){
 if(sampleTargeted(r,w,st,m))return;
 w=r.next();
@@ -883,31 +794,14 @@ const int lenB=min(lenOf(fld(w,3),fld(w2,0)),N-lenA);
 m.i=scale16(fld(w2,1),(uint32_t)(N-lenA-lenB+1));
 m.j=m.i+lenA-1;
 m.k=m.j+lenB;
-#if HB
-if(HB_U>=100&&HB_2)m.hb=3;
+if(50>=100&&0)m.hb=3;
 else{
 const uint64_t w3=r.next();
-if(fld(w3,0)<pct16(HB_U))m.hb=HB_2?3:1+(int)(fld(w3,1)&1);
+if(fld(w3,0)<pct16(50))m.hb=0?3:1+(int)(fld(w3,1)&1);
 }
 m.xi=scale16(fld(w2,1),(uint32_t)(N-lenA+1)),m.xe=m.xi+lenA-1;
-#endif
 }
 inline void checkSA(const SAState&,const char*){}
-#ifndef RS_STAG
-#define RS_STAG 0.25
-#endif
-#ifndef RS_MINLEFT
-#define RS_MINLEFT 0.2
-#endif
-#ifndef RS_MODE
-#define RS_MODE 1
-#endif
-#ifndef RS_KICK
-#define RS_KICK 200
-#endif
-#ifndef RS_T
-#define RS_T 1.0
-#endif
 void randomWalk(SAState&s,FastRng&r,int moves){
 for(int m=0,tries=0;m<moves&&tries<200*moves;++tries){
 Move mv;
@@ -929,19 +823,6 @@ s.Gm+=dG,s.Em+=dE;
 ++m;
 }
 }
-#ifndef POLISH
-#define POLISH 1
-#endif
-#ifndef POLISH_RES
-#define POLISH_RES 0.03
-#endif
-#ifndef POLISH_STRAT
-#define POLISH_STRAT 0
-#endif
-#ifndef POLISH_REBUILD
-#define POLISH_REBUILD 0
-#endif
-#if POLISH
 inline double deltaFExact(ll qgM,ll dG,ll dE,ll dC){
 double dg=0;
 if(dG!=0)dg=(qgM>0&&qgM+dG>0)?log1p((double)dG/(double)qgM):lnQG(qgM+dG)-lnQG(qgM);
@@ -970,7 +851,7 @@ ll dG,dE;
 s.deltaGE(i,j,k,dG,dE);
 const double df=deltaFExact(QsumM+s.Gm,dG,dE,dC);
 if(df<=bdf|| !s.valid(i,j,k))return false;
-if(POLISH_STRAT==0)return commit(1,i,j,k,dC,dG,dE),true;
+if(0==0)return commit(1,i,j,k,dC,dG,dE),true;
 bt=1,bi=i,bj=j,bk=k,bdC=dC,bdG=dG,bdE=dE,bdf=df;
 return false;
 };
@@ -984,7 +865,7 @@ ll dG,dE;
 s.swapDeltaGE(p,q,dG,dE);
 const double df=deltaFExact(QsumM+s.Gm,dG,dE,dC);
 if(df<=bdf|| !s.swapValid(p,q))return false;
-if(POLISH_STRAT==0)return commit(2,p,0,q,dC,dG,dE),true;
+if(0==0)return commit(2,p,0,q,dC,dG,dE),true;
 bt=2,bi=p,bk=q,bdC=dC,bdG=dG,bdE=dE,bdf=df;
 return false;
 };
@@ -1051,66 +932,7 @@ if(elapsed()>=deadline)break;
 checkSA(s,"polish end");
 return s.perm;
 }
-#endif
-#ifndef CONS
-#define CONS 1
-#endif
-#ifndef CONS_W
-#define CONS_W 4096
-#endif
-#ifndef CONS_WMAX
-#define CONS_WMAX 16384
-#endif
-#ifndef CONS_T
-#define CONS_T 0.6
-#endif
-#ifndef CONS_K
-#define CONS_K 8
-#endif
-#ifndef CONS_KAPPA
-#define CONS_KAPPA 1.4
-#endif
-#ifndef CONS_SW
-#define CONS_SW 1
-#endif
-#ifndef CONS_SWF
-#define CONS_SWF 0.8
-#endif
-#ifndef CONS_TM
-#define CONS_TM 0.1
-#endif
-#ifndef CONS_OP
-#define CONS_OP 300
-#endif
-#ifndef TTW
-#define TTW 1
-#endif
-#ifndef TTW_W
-#define TTW_W 1024
-#endif
-#ifndef TTW_T
-#define TTW_T 0.3
-#endif
-#ifndef TTW_HI
-#define TTW_HI -0.07
-#endif
-#ifndef TTW_HB
-#define TTW_HB 0.005
-#endif
-#ifndef TTW_B
-#define TTW_B 0.6
-#endif
-#ifndef TTW_L
-#define TTW_L 0.3
-#endif
-#ifndef TTW_TM
-#define TTW_TM 0.03
-#endif
-#ifndef TTW_WMAX
-#define TTW_WMAX 32768
-#endif
 vector<int>consOrd;
-#if CONS
 void hungarian(int n,vector<double> &A,vector<int> &su){
 vector<double>u(n+1),v(n+1),mv(n+1);
 vector<int>p(n+1),way(n+1);
@@ -1189,8 +1011,8 @@ if(su[x]<N)G+=S(x,su[x])/1000.0;
 asgF=1.0/(1000.0*(Q+G));
 }
 struct Beam{
-double kappa=CONS_KAPPA,op=CONS_OP*0.01;
-double w=CONS_W,wmax=CONS_WMAX;
+double kappa=1.4,op=300*0.01;
+double w=4096,wmax=16384;
 double tEnd=0;
 };
 vector<int>construct(const Beam&bs){
@@ -1315,12 +1137,10 @@ vector<uint64_t>hk(1<<HBITS);
 vector<int>hs(1<<HBITS,0);
 int stamp=0;
 for(int k=1;k<=N;++k){
-#ifndef FIXED_ITERS
 const double t=elapsed();
 rT=0.95*rT+t-tl0,rP=0.95*rP+lastP,tl0=t;
 if(done>=8.0*W0||t-tb>0.05*(bs.tEnd-tb))
 Wb=(int)max(128.0,min((double)W0,(bs.tEnd-t)*rP/(rT*(N-k+1))));
-#endif
 const int nP=(int)beam.size();
 done+=nP,lastP=nP;
 uint64_t un[8]={},aa[8]={},is[8];
@@ -1356,7 +1176,7 @@ const bool yu=y==N|| !pl(y);
 const double ooL=yu?s.oo:s.oo-pOut[L];
 const double sb=(s.reg+op*((yu?s.oi+pIn[y]:s.oi)+ooL))*fG+kB*(double)s.lb;
 const double lim=cut-sb+1e-9*(1+fabs(sb));
-Ent cd[CONS_K+2];
+Ent cd[8+2];
 int m=1,ts= -1;
 cd[0]={rL[eo[e]],e,eo[e]};
 if(te[e]>k){
@@ -1378,12 +1198,12 @@ a.q=(a.x.r-cv[a.x.v])*fG+kB*(double)dl[a.x.v],a.z=z=min(z,a.q);
 }
 int c=0;
 const Act*a=act.data()+ra[L],*ae=act.data()+rb[L];
-for(;a<ae&&c<CONS_K&&a->z<=lim;++a){
+for(;a<ae&&c<8&&a->z<=lim;++a){
 const int b=s.av[a->x.v>>6]>>(a->x.v&63)&1;
 cd[m]=a->x,m+=b&(a->q<=lim)&(a->x.v!=e),c+=b;
 }
 if(a==ae)
-for(int i=rx[L];i<(int)rw.size()&&c<CONS_K;++i)
+for(int i=rx[L];i<(int)rw.size()&&c<8;++i)
 if(s.av[rw[i].v>>6]>>(rw[i].v&63)&1){
 ++c;
 if(rw[i].v!=e)cd[m++]=rw[i];
@@ -1503,57 +1323,6 @@ return best;
 #define PRICE 0
 #endif
 #if PRICE
-#ifndef PR_W
-#define PR_W 1024
-#endif
-#ifndef PR_WMAX
-#define PR_WMAX 131072
-#endif
-#ifndef PR_T
-#define PR_T 2.0
-#endif
-#ifndef PR_T0
-#define PR_T0 5.0
-#endif
-#ifndef PR_ITS
-#define PR_ITS 60
-#endif
-#ifndef PR_RP
-#define PR_RP 1
-#endif
-#ifndef PR_NP
-#define PR_NP 2
-#endif
-#ifndef PR_ETA
-#define PR_ETA 0.2
-#endif
-#ifndef PR_MU
-#define PR_MU 0.6
-#endif
-#ifndef PR_F
-#define PR_F 0.6
-#endif
-#ifndef PR_F2
-#define PR_F2 0.4
-#endif
-#ifndef PR_K
-#define PR_K 8
-#endif
-#ifndef PR_FULL
-#define PR_FULL 4
-#endif
-#ifndef PR_I
-#define PR_I 3
-#endif
-#ifndef PR_EPS
-#define PR_EPS 1e-5
-#endif
-#ifndef PR_G
-#define PR_G 2
-#endif
-#ifndef PR_TREE
-#define PR_TREE 5000000
-#endif
 #define AVX __attribute__((target("avx2,fma")))
 AVX void gemv(const float*const*rows,int nr,const float*z,const int*B,int nb,float*out){
 int i=0;
@@ -1788,14 +1557,14 @@ u=fk;
 }
 if(!(mulMax(z.data(),u,&nu[(size_t)k*ld],B.data(),nb)>0))return bad();
 for(int y=0;y<nb;++y)copy(&z[y*8],&z[y*8]+8,fk+B[y]);
-s[k]=addVisits(z.data(),&b[(size_t)k*ld],B.data(),nb,k>k0+PR_FULL*rp?xs.data():xn.data());
+s[k]=addVisits(z.data(),&b[(size_t)k*ld],B.data(),nb,k>k0+4*rp?xs.data():xn.data());
 }
 if(!a)
 for(int k=k0+1;k<=N;++k)
 for(int i:row[0][k])
-if(1e30*f[(size_t)k*ld+i]*b[(size_t)k*ld+i]>=s[k]*PR_EPS*min((double)xs[i],x[id[i]]))add(1,k,i);
+if(1e30*f[(size_t)k*ld+i]*b[(size_t)k*ld+i]>=s[k]*1e-5*min((double)xs[i],x[id[i]]))add(1,k,i);
 for(int i=0;i<m;++i)vis[id[i]]=xn[i]+xs[i];
-if(!a)few=true,left=PR_FULL;
+if(!a)few=true,left=4;
 }
 const double dt=elapsed()-t0;
 all+=dt,sec=0.95*sec+dt,unit=0.95*unit+(fwd+1)*(N-k0);
@@ -1853,16 +1622,14 @@ P.pi[v]=x;
 }
 vector<double>d(N,0);
 [[maybe_unused]]double err=0;
-int its=PR_ITS;
+int its=60;
 for(int it=0;;++it){
-const double t=PR_T*1000*pow(PR_T0,1-min(1.0,floor(8*it/(0.6*its))/8));
+const double t=2.0*1000*pow(5.0,1-min(1.0,floor(8*it/(0.6*its))/8));
 if(t!=P.t)P.setT(t),P.open(0);
-if(!(it%PR_I))P.few=false;
+if(!(it%3))P.few=false;
 if(!P.pass())return{};
 if(it>=its)break;
-#ifndef FIXED_ITERS
 if(!it)its=max(10,min(its,(int)(0.25*(tEnd-elapsed())/P.sec)));
-#endif
 err=P.step(d,0.1,0.8);
 }
 vector<int>po(N+1),qo(N+1),sq;
@@ -1901,16 +1668,12 @@ for(int i=0;i<N;++i){
 s0.ue[i>>6]|=1ULL<<(i&63),++s0.nu[i>>6],s0.g+=P.pi[i],s0.pu+=P.pin[i];
 if(po[i]==po[i+1]&&le[i]==1)s0.av[i>>6]|=1ULL<<(i&63);
 }
-#ifdef FIXED_ITERS
-const int W0=(int)min((double)PR_WMAX,max(1.0,w*250000.0/((double)N*N)));
-#else
-const int W0=PR_WMAX;
+const int W0=131072;
 (void)w;
-#endif
 vector<uint32_t>tree;
 vector<size_t>lv(N+2,0);
-tree.reserve(min((size_t)W0*N,(size_t)PR_TREE));
-int Wb=W0,stamp=0,rp=PR_RP,np=PR_NP;
+tree.reserve(min((size_t)W0*N,(size_t)5000000));
+int Wb=W0,stamp=0,rp=1,np=2;
 vector<uint64_t>hk(4*W0+64,0);
 vector<int>kb,kc,ra(n),rk(n,0);
 vector<char>ok;
@@ -1928,9 +1691,7 @@ uint64_t un[8]={},aa[8]={};
 double p0=s0.pu;
 for(int a=0;a<8;++a)aa[a]=s0.av[a];
 const double tb=elapsed();
-#ifndef FIXED_ITERS
 if(tb>tEnd-0.2)return{};
-#endif
 [[maybe_unused]]auto priceTime=[&](int k,int r){
 double s=0;
 for(int j=(k/r+1)*r;j<N-2;j+=r)s+=(np+1)*P.sec/P.unit*(N-j);
@@ -1940,17 +1701,15 @@ return s;
 [[maybe_unused]]int wmin=W0,redos=0;
 double use=1;
 for(int k=1;k<=N;++k){
-#ifndef FIXED_ITERS
 const double t=elapsed()-P.all+sec0;
 rT=0.95*rT+t-tl0,rP=0.95*rP+lastP,tl0=t;
-rp=PR_RP,np=PR_NP;
-if(priceTime(k,rp)>PR_F2*(tEnd-elapsed()))np=1;
-while(rp<4&&priceTime(k,rp)>PR_F*(tEnd-elapsed()))++rp;
-const double left=max((1-PR_F)*(tEnd-elapsed()),tEnd-elapsed()-priceTime(k,rp));
+rp=1,np=2;
+if(priceTime(k,rp)>0.4*(tEnd-elapsed()))np=1;
+while(rp<4&&priceTime(k,rp)>0.6*(tEnd-elapsed()))++rp;
+const double left=max((1-0.6)*(tEnd-elapsed()),tEnd-elapsed()-priceTime(k,rp));
 if(done>=8.0*W0||elapsed()-tb>0.05*(tEnd-tb))Wb=(int)max(128.0,min((double)W0,left*rP/(rT*(N-k+1))));
 wmin=min(wmin,Wb);
-#endif
-if(tree.size()+Wb>PR_TREE){
+if(tree.size()+Wb>5000000){
 vector<char>al(tree.size(),0);
 vector<uint32_t>id(tree.size());
 fill(al.begin()+lv[k-1],al.end(),1);
@@ -2018,7 +1777,7 @@ p[m]={1e30f,-1},act.resize(ra[L]+m+1);
 }
 int ts= -1;
 const Cd*a= &act[ra[L]];
-for(int c=0;c<PR_K&&a->q<lim&&a->v>=0;++a){
+for(int c=0;c<8&&a->q<lim&&a->v>=0;++a){
 const int v=a->v;
 if(!(s.av[v>>6]>>(v&63)&1))continue;
 ++c;
@@ -2093,7 +1852,7 @@ swap(beam,nb);
 if(k%rp||k>=N-2)continue;
 const int z=(int)beam.size(),st=(z+2047)/2048;
 const vector<double>old=P.pi;
-if(np==1)P.step(d,PR_ETA,PR_MU);
+if(np==1)P.step(d,0.2,0.6);
 uint64_t cn[12][8]={};
 int ns=0;
 for(int j=0;j<z;j+=st,++ns){
@@ -2117,7 +1876,7 @@ reference(k);
 P.open(k);
 if(!P.pass(rp))return{};
 if(np>1){
-P.step(d,PR_ETA,PR_MU);
+P.step(d,0.2,0.6);
 if(!P.pass(rp,false))return{};
 }
 for(int v=0;v<N;++v)dv[v]=P.pi[v]-old[v];
@@ -2129,7 +1888,7 @@ const int v=a*8+__builtin_ctz(y);
 tab[a][y]=tab[a][y&(y-1)]+(v<N?dv[v]:0);
 }
 }
-const int G=min(k,PR_G);
+const int G=min(k,2);
 for(int j=0;j<z;++j){
 St&s=beam[j];
 double p=0;
@@ -2164,9 +1923,8 @@ if(e.valid&&e.points>bestP)bestP=e.points,best=perm;
 return best;
 }
 #endif
-#endif
 struct Anneal{
-double stop=TLIM;
+double stop=4.7;
 double tm=1;
 bool restarts=true;
 ll iters=0;
@@ -2177,22 +1935,17 @@ SAState cur;
 cur.initSA(start);
 if(cur.cost>B|| !fullEval(start).valid)return start;
 checkSA(cur,"start");
-#ifndef SA_SEED
-#define SA_SEED 0x9E3779B97F4A7C15ULL
-#endif
-FastRng R(SA_SEED);
+FastRng R(0x9E3779B97F4A7C15ULL);
 if(TGT_PCT>0)buildCandidates((double)(QsumM+cur.Gm)*1e-3);
 setMoveMix();
-#if HB
 SRt.resize((size_t)N*N);
 for(int a=0;a<N;++a)
 for(int b=0;b<N;++b)SRt[(size_t)b*N+a]=SRm[(size_t)a*N+b];
-vector<double>hdf(2*HB_W+2);
-vector<int>hix(2*HB_W+2);
+vector<double>hdf(2*64+2);
+vector<int>hix(2*64+2);
 double hbAcc=0;
 HBF F(QsumM+cur.Gm);
 long long nextChk=0;
-#endif
 vector<double>samp;
 samp.reserve(4000);
 long long calValid=0;
@@ -2218,24 +1971,19 @@ if(calValid==0)return start;
 double T0=1e-3;
 if(!samp.empty()){
 nth_element(samp.begin(),samp.begin()+samp.size()/2,samp.end());
-T0=samp[samp.size()/2]*T0MUL;
+T0=samp[samp.size()/2]*1.0;
 }
 T0*=as.tm;
-const double T_END=T0*TENDR;
+const double T_END=T0*3e-2;
 checkSA(cur,"calibration");
 double curF=fOf(cur.Gm,cur.Em,cur.cost);
 double bestF=curF;
 [[maybe_unused]]const double startF=curF;
 vector<int>best=cur.perm;
 const double tStart=elapsed();
-#if POLISH
-const double saStop=as.stop-POLISH_RES;
-#else
-const double saStop=as.stop;
-#endif
+const double saStop=as.stop-0.03;
 [[maybe_unused]]const double span=max(1e-9,saStop-tStart);
 double T=T0,Tend=T_END;
-#if CONS_SW
 bool sw=false;
 double consF= -1e18;
 if(!consOrd.empty()){
@@ -2243,9 +1991,6 @@ SAState c;
 c.initSA(consOrd);
 consF=fOf(c.Gm,c.Em,c.cost);
 }
-#else
-const bool sw=false;
-#endif
 long long iters=0,accepted=0,improvedBest=0,budgetRej=0,validRej=0;
 const long long RESYNC=1<<20;
 long long nextResync=RESYNC;
@@ -2268,35 +2013,24 @@ curF=fOf(cur.Gm,cur.Em,cur.cost);
 }
 };
 while(true){
-#if HB
 if(iters>=nextChk){
 nextChk=iters+256;
-#else
-if((iters&255)==0){
-#endif
-#ifdef FIXED_ITERS
-if(iters>=as.iters)break;
-frac=(double)iters/(double)as.iters;
-#else
 double now=elapsed();
 if(now>=saStop)break;
 frac=(now-tStart)/span;
-#endif
-#if CONS_SW
-if(!sw&&frac>=CONS_SWF&&consF>bestF){
+if(!sw&&frac>=0.8&&consF>bestF){
 cur.initSA(consOrd),sw=true;
 checkSA(cur,"switch");
 curF=bestF=runBestF=consF,best=cur.perm,++improvedBest;
-runStart=lastImp=frac,Trun0=T0*CONS_TM,Tend=T_END*CONS_TM;
+runStart=lastImp=frac,Trun0=T0*0.1,Tend=T_END*0.1;
 }
-#endif
-if(!sw&&as.restarts&&RS_STAG>0&&frac-lastImp>RS_STAG&&1-frac>RS_MINLEFT){
-if(RS_MODE==0)cur.initSA(start);
-else cur.initSA(best),randomWalk(cur,R,RS_KICK);
+if(!sw&&as.restarts&&0.25>0&&frac-lastImp>0.25&&1-frac>0.2){
+if(1==0)cur.initSA(start);
+else cur.initSA(best),randomWalk(cur,R,200);
 checkSA(cur,"restart");
 curF=fOf(cur.Gm,cur.Em,cur.cost);
 if(curF>bestF)bestF=curF,best=cur.perm,++improvedBest;
-runBestF=curF,runStart=lastImp=frac,Trun0=T0*RS_T;
+runBestF=curF,runStart=lastImp=frac,Trun0=T0*1.0;
 ++restarts;
 }
 T=Trun0*pow(Tend/Trun0,(frac-runStart)/(1-runStart));
@@ -2304,27 +2038,22 @@ T=Trun0*pow(Tend/Trun0,(frac-runStart)/(1-runStart));
 ++iters;
 Move m;
 sampleAny(R,m,cur);
-#if HB
 if(m.hb){
 if(F.qg!=QsumM+cur.Gm)F=HBF(QsumM+cur.Gm);
 int c=0,n=0;
 if(m.hb&1)n+=sweepR<false>(cur,m.xi,m.xe,F,hdf.data(),hix.data(),c);
 if(m.hb&2)n+=sweepL<false>(cur,m.xi-1,m.xe,F,hdf.data(),hix.data(),c);
-hbAcc+=HB_C0+n*HB_C1-1;
+hbAcc+=2.25+n*0.25-1;
 const long long add=(long long)hbAcc;
 iters+=add,hbAcc-=(double)add;
 double mx=0;
 for(int t=0;t<c;++t)mx=max(mx,hdf[t]);
-#ifndef EXACTMATH
 const double iS=ExpTable::SCALE/T;
 auto wt=[&](double z){
 const double v=min(z*iS,(double)ExpTable::SZ);
 const int q=(int)v;
 return EXPT.t[q]+(v-q)*(EXPT.t[q+1]-EXPT.t[q]);
 };
-#else
-auto wt=[&](double z){return exp(-min(z/T,30.0));};
-#endif
 double tot=wt(mx);
 for(int t=0;t<c;++t)tot+=hdf[t]=wt(mx-hdf[t]);
 double u=(double)m.ru*0x1p-32*tot;
@@ -2344,7 +2073,6 @@ cur.Gm+=dG,cur.Em+=dE;
 accept();
 continue;
 }
-#endif
 const ll dC=m.isSwap?cur.swapDelta(m.i,m.k):cur.delta(m.i,m.j,m.k);
 if(cur.cost+dC>B){
 ++budgetRej;
@@ -2356,11 +2084,7 @@ else cur.deltaGE(m.i,m.j,m.k,dG,dE);
 double df=deltaF(QsumM+cur.Gm,dG,dE,dC);
 if(df<0){
 if(df< -30*T)continue;
-#ifndef EXACTMATH
 if((double)m.ru*0x1p-32>=fastExpNeg(-df/T))continue;
-#else
-if((double)m.ru*0x1p-32>=exp(df/T))continue;
-#endif
 }
 if(m.isSwap? !cur.swapValid(m.i,m.k): !cur.valid(m.i,m.j,m.k)){
 ++validRej;
@@ -2372,20 +2096,14 @@ cur.Gm+=dG,cur.Em+=dE;
 accept();
 }
 checkSA(cur,"end");
-#if POLISH
 if(N>=3&&candK>0){
-if(POLISH_REBUILD){
+if(0){
 SAState b;
 b.initSA(best);
 buildCandidates((double)(QsumM+b.Gm)*1e-3);
 }
-#ifdef FIXED_ITERS
-best=polishOrder(best,elapsed()+TIME_LIMIT);
-#else
 best=polishOrder(best,as.stop);
-#endif
 }
-#endif
 return best;
 }
 int main(int argc,char**argv){
@@ -2407,22 +2125,10 @@ if(better)out=p,eOut=e;
 return e;
 };
 Anneal full;
-#ifdef FIXED_ITERS
-full.iters=FIXED_ITERS;
-#endif
-#if CONS
 auto polished=[&](const vector<int> &p,double stop){
-#if POLISH
 if(p.empty())return p;
 if(!candK)buildCandidates((double)(QsumM+fullEval(p).Gm)*1e-3);
-#ifdef FIXED_ITERS
-return polishOrder(p,elapsed()+TIME_LIMIT);
-#else
 return polishOrder(p,stop);
-#endif
-#else
-return p;
-#endif
 };
 bool con=M>0;
 for(int v=0;v<N;++v)con|=lo[v]!=1||hi[v]!=N;
@@ -2435,46 +2141,37 @@ vector<int>p=construct(bs);
 const Eval e=fullEval(p);
 if(e.valid&&(consOrd.empty()||e.points>fullEval(consOrd).points))consOrd=p;
 };
-build(TTW?TTW_W:CONS_W,elapsed()+(TTW?0.25:CONS_T));
-if(TTW&&consOrd.empty())build(CONS_W,elapsed()+CONS_T);
-if(TTW&&eInit.valid&& !consOrd.empty()){
-const Eval eC=take(polished(consOrd,elapsed()+POLISH_RES),"narrow beam");
+build(1?1024:4096,elapsed()+(1?0.25:0.6));
+if(1&&consOrd.empty())build(4096,elapsed()+0.6);
+if(1&&eInit.valid&& !consOrd.empty()){
+const Eval eC=take(polished(consOrd,elapsed()+0.03),"narrow beam");
 Anneal sh;
-#ifdef FIXED_ITERS
-sh.iters=(ll)(FIXED_ITERS*TTW_T/4.0)/256*256,full.iters-=sh.iters;
-#endif
-sh.stop=elapsed()+TTW_T,sh.restarts=false;
+sh.stop=elapsed()+0.3,sh.restarts=false;
 vector<int>keep;
 swap(keep,consOrd);
 const Eval eS=take(anneal(init,sh),"short SA");
 swap(keep,consOrd);
 const double lead=(double)(logl(eC.points)-logl(eS.points));
-if(lead>((double)eS.cost>TTW_B*(double)B?TTW_HB:TTW_HI)){
+if(lead>((double)eS.cost>0.6*(double)B?0.005:(-0.07))){
 bs.wmax=max(bs.wmax,65536.0);
 bool ok=false;
 #if PRICE
 if(__builtin_cpu_supports("avx2")&&__builtin_cpu_supports("fma")){
 const Assign a=asg;
 const double g=asgF;
-vector<int>p=priced((double)eOut.Gm/1000.0,PR_W,TIME_LIMIT-TTW_L);
+vector<int>p=priced((double)eOut.Gm/1000.0,1024,TIME_LIMIT-0.3);
 const Eval e=fullEval(p);
 if(e.valid&&e.points>fullEval(consOrd).points)consOrd=p,ok=true;
 asg=a,asgF=g;
 }
 #endif
-if(!ok)build(TTW_WMAX,TIME_LIMIT-TTW_L);
-full.tm=TTW_TM,full.restarts=false,init=fullEval(consOrd).points>eOut.points?consOrd:out;
-#ifdef FIXED_ITERS
-full.iters=(ll)(FIXED_ITERS*TTW_L/4.0)/256*256;
-#endif
+if(!ok)build(32768,TIME_LIMIT-0.3);
+full.tm=0.03,full.restarts=false,init=fullEval(consOrd).points>eOut.points?consOrd:out;
 }
 }
-if(!consOrd.empty())full.stop-=POLISH_RES;
+if(!consOrd.empty())full.stop-=0.03;
 }
-#endif
 if(fullEval(init).valid)take(anneal(init,full),"SA");
-#if CONS
 if(!consOrd.empty())take(polished(consOrd,TIME_LIMIT),"construction");
-#endif
 printOrder(out);
 }
