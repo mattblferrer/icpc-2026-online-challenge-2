@@ -1268,12 +1268,26 @@ vector<int> polishOrder(const vector<int> &start, double deadline) {
 #define CONS_TM 0.1
 #endif
 #ifndef CONS_OP
-#define CONS_OP 300  // % weight of the orphan lower bound on future regret in the beam score, 0 = off (IM-54, E-107)
+#define CONS_OP 300  // % weight of the orphan lower bound on future regret in the beam score (IM-54, E-107)
 #endif
-#ifndef CONS_OPM
-#define CONS_OPM 3  // orphan bound: 0 max(in, out), 1 in, 2 out, 3 (in + out) / 2
+#ifndef TTW
+#define TTW 1  // time to the winner (13a): narrow beam and short SA, then the time goes to the better one
 #endif
-double consRes = 0;   // extra SA stop reserve: polish of the construction
+#ifndef TTW_W
+#define TTW_W 1024  // width of the first beam (at N = 500)
+#endif
+#ifndef TTW_T
+#define TTW_T 0.3  // s: the short SA, with its polish
+#endif
+#ifndef TTW_HI
+#define TTW_HI 0.005  // ln(construction / short SA) above it: the wide beam gets the time; else the SA
+#endif
+#ifndef TTW_L
+#define TTW_L 0.5  // s: low-T SA and polish after the wide beam
+#endif
+#ifndef TTW_WMAX
+#define TTW_WMAX 32768  // width cap of the wide beam (at N = 500, as CONS_W)
+#endif
 vector<int> consOrd;  // valid construction or empty
 #if CONS
 // e-maxx Hungarian: min Σ A over an n×n assignment, su = row → column; A becomes the reduced costs.
@@ -1312,10 +1326,25 @@ void hungarian(int n, vector<double> &A, vector<int> &su) {
         for (int j = 0; j < n; ++j) A[(size_t)i * n + j] = A[(size_t)i * n + j] - u[i + 1] - v[j + 1];
 }
 
-vector<int> construct() {
-    const double tEnd = elapsed() + CONS_T;
+// The assignment behind the beam, built once per run (node N: start row, end column).
+struct Ent {
+    double r;  // rc(L, v)
+    int v, id; // EDF rank, agent
+};
+struct Assign {
+    vector<char> al;          // allowed arcs
+    vector<double> A;         // reduced costs
+    vector<int> su;           // optimal successors
+    vector<vector<Ent>> row;  // by EDF rank of L: all agents by rc(L, ·), built by the first beam
+} asg;
+double asgF = 0;  // 1 / (1000 (Q + G)), G the gain of the assignment
+
+void buildAssign() {
     const int n = N + 1;
-    vector<char> al((size_t)n * n, 0);  // allowed arcs
+    vector<char> &al = asg.al;
+    vector<double> &A = asg.A;
+    vector<int> &su = asg.su;
+    al.assign((size_t)n * n, 0), A.resize((size_t)n * n);
     for (int u = 0; u < N; ++u)
         for (int v = 0; v < N; ++v)
             al[(size_t)u * n + v] = !(u == v || anc[u][v] || (desc_[u][v] && (anc[v] & desc_[u]).any()) ||
@@ -1328,8 +1357,6 @@ vector<int> construct() {
         G += r / 1000.0, mx = max(mx, r / 1000.0);
     }
     G -= mx;
-    vector<double> A((size_t)n * n);
-    vector<int> su;
     for (int it = 0; it < 2; ++it) {
         const double lam = 0.002 * (Q + G);
         for (int x = 0; x < n; ++x)
@@ -1340,10 +1367,25 @@ vector<int> construct() {
         for (int x = 0; x < N; ++x)
             if (su[x] < N) G += S(x, su[x]) / 1000.0;
     }
-    auto rc = [&](int x, int y) { return A[(size_t)x * n + y]; };
-    const double fG = 1.0 / (1000.0 * (Q + G));
+    asgF = 1.0 / (1000.0 * (Q + G));
+}
+
+struct Beam {  // settings of one beam
+    double kappa = CONS_KAPPA, op = CONS_OP * 0.01;
+    double w = CONS_W, wmax = CONS_WMAX;  // width at N = 500; cap
+    double tEnd = 0;                      // deadline (not under FIXED_ITERS)
+};
+
+vector<int> construct(const Beam &bs) {
+    if (asg.su.empty()) buildAssign();
+    const int n = N + 1;
+    const double fG = asgF;
     ll constC = 0;
     for (int v = 0; v < N; ++v) constC += L0 * pin[v] + pout[v] * O[v];
+    const vector<char> &al = asg.al;
+    const vector<double> &A = asg.A;
+    const vector<int> &su = asg.su;
+    auto rc = [&](int x, int y) { return A[(size_t)x * n + y]; };
     // Ranks: so = Smith order, eo = EDF order (by tr first). From here on an agent is its EDF rank (node N: N).
     vector<int> so(N), sr(N), eo(N), er(n), le(N), te(N);  // le, te: tl, tr by rank
     iota(so.begin(), so.end(), 0), iota(eo.begin(), eo.end(), 0);
@@ -1351,8 +1393,7 @@ vector<int> construct() {
     sort(eo.begin(), eo.end(), edfBefore);
     for (int i = 0; i < N; ++i) er[eo[i]] = i, le[i] = tl[eo[i]], te[i] = tr[eo[i]];
     er[N] = N;
-    vector<double> cv(N, 0);  // the most that placing v can take off the orphan bound (in the score)
-#if CONS_OP
+    vector<double> cv(N);  // the most that placing v can take off the orphan bound (in the score)
     // Orphans (12e(c)): a column y whose AP predecessor sp[y] has used its out-arc elsewhere needs a non-AP
     // in-arc, ≥ pIn[y]; a row x whose AP successor se[x] is placed needs a non-AP out-arc, ≥ pOut[x]. Node N:
     // row = start (used from k = 2), column = end (unplaced until k = N). Both sums bound the future regret.
@@ -1367,8 +1408,8 @@ vector<int> construct() {
         pIn[er[y]] = a < 1e17 ? max(0.0, a) : 0, pOut[er[y]] = b < 1e17 ? max(0.0, b) : 0;
         se[er[y]] = er[su[y]], sp[er[su[y]]] = er[y];
     }
-    for (int v = 0; v < N; ++v) cv[v] = CONS_OP * 0.01 * (CONS_OPM == 2 ? 0 : CONS_OPM == 3 ? 0.5 : 1) * pIn[v];
-#endif
+    const double op = 0.5 * bs.op;  // the bound used: the mean of the two sums
+    for (int v = 0; v < N; ++v) cv[v] = op * pIn[v];
     const double cvm = *max_element(cv.begin(), cv.end());
     ll acc = 0;
     const int NW = (N + 63) >> 6;
@@ -1398,29 +1439,21 @@ vector<int> construct() {
         uint64_t av[8];         // available at this level: unplaced, released, predecessors placed
         int bO[8], bP[8];       // ΣO, Σpin of the unplaced per word of us
         unsigned char nu[8];    // unplaced per word of ue
-        int last, nd;           // nd: node of the perm tree
+        int last;
         double reg;
         ll lb;  // cost of the prefix + Smith order of the unplaced
         uint64_t h;
-#if CONS_OP
         double oi, oo;  // Σ pIn over in-orphans, Σ pOut over out-orphans
-#endif
     };
     struct Ch {
         double reg;
         ll lb;
         int v;
-#if CONS_OP
         double oi, oo;
-#endif
     };
     struct Key {
         double sc;
         uint32_t t, i;  // t = parent << 9 | agent (tie-break)
-    };
-    struct Ent {
-        double r;  // rc(L, v)
-        int v, id;
     };
     struct Act {
         Ent x;
@@ -1429,7 +1462,7 @@ vector<int> construct() {
     vector<Key> ks, k2;
     vector<int> kb, kc;
     St s0{};
-    s0.last = N, s0.nd = -1, s0.lb = constC;
+    s0.last = N, s0.lb = constC;
     for (int i = 0; i < N; ++i) {
         const uint64_t b = 1ULL << (i & 63);
         s0.ue[i >> 6] |= b, s0.us[i >> 6] |= b, s0.bO[i >> 6] += os[i], s0.bP[i >> 6] += ps[i], ++s0.nu[i >> 6];
@@ -1441,44 +1474,54 @@ vector<int> construct() {
         for (int v = 0; v < N; ++v) rem[v] = (int)preds[v].size();
         if (!edfComplete(1, vector<char>(N, 0), rem, nullptr)) return {};
     }
-    vector<int> nv, np;          // perm tree (agent, parent node)
-    vector<vector<Ent>> row(n);  // row[L]: unplaced agents by rc(L, ·), built at first use
+    const int W0 = (int)min({bs.wmax, 2.4e7 / N, max(1.0, bs.w * 250000.0 / ((double)N * N))});
+    // Perm tree: nodes (index in the previous level) << 9 | agent; level k starts at lv[k].
+    vector<uint32_t> tree;
+    vector<size_t> lv(N + 2, 0);
+    tree.reserve((size_t)W0 * N);
+    auto &row0 = asg.row;
+    if (row0.empty()) {
+        row0.resize(n);
+        for (int L = 0; L < n; ++L) {
+            for (int i = 0; i < N; ++i) row0[L].push_back({rc(L < N ? eo[L] : N, eo[i]), i, eo[i]});
+            sort(row0[L].begin(), row0[L].end(), [](const Ent &a, const Ent &b) { return a.r != b.r ? a.r < b.r : a.id < b.id; });
+        }
+    }
+    vector<vector<Ent>> row = row0;  // row[L]: the unplaced agents and some placed ones, compacted over time
     vector<Act> act;             // at [ra[L], rb[L]), if rk[L] = k: row[L] up to rx[L], available in some state
     vector<int> ra(n), rb(n), rx(n), rk(n, 0);
-    const int W0 = min(CONS_WMAX, max(1, (int)(CONS_W * 250000.0 / ((double)N * N))));
     int Wb = W0;
     vector<St> beam{s0}, nb;
     vector<Ch> ch;
     const double tb = elapsed();
-    double done = 0;  // parents expanded so far
+    [[maybe_unused]] double done = 0, rT = 0, rP = 0, lastP = 0, tl0 = tb;  // parents expanded; decayed time and parents
     double use = 1;   // keys read per state admitted (decaying max)
-    const double kB = CONS_KAPPA / (double)B * (1 - 1e-12);  // rounded down, for lower bounds
+    const double kB = bs.kappa / (double)B * (1 - 1e-12);  // rounded down, for lower bounds
     [[maybe_unused]] int wmin = W0, redos = 0;
     int HBITS = 4;
     while ((1 << HBITS) < 4 * W0) ++HBITS;
     vector<uint64_t> hk(1 << HBITS);
     vector<int> hs(1 << HBITS, 0);
     int stamp = 0;
-#if CONS_OP
 #ifdef LOCAL
 #ifdef CONS_OPCHK
     long long opChk = 0, opMis = 0;
 #endif
 #endif
-#endif
     for (int k = 1; k <= N; ++k) {
 #ifndef FIXED_ITERS
-        // Width from the time left at the measured time per parent (fixed under FIXED_ITERS).
-        if (done >= 64) {
-            const double t = elapsed();
-            Wb = (int)max(1.0, min((double)W0, (tEnd - t) * done / ((t - tb) * (N - k + 1))));
-        }
+        // Width from the time left at the time per parent of the last levels (fixed under FIXED_ITERS). Not in
+        // the first levels: their time per parent says little, and a narrow start loses the best orders for good.
+        const double t = elapsed();
+        rT = 0.95 * rT + t - tl0, rP = 0.95 * rP + lastP, tl0 = t;
+        if (done >= 8.0 * W0 || t - tb > 0.05 * (bs.tEnd - tb))
+            Wb = (int)max(128.0, min((double)W0, (bs.tEnd - t) * rP / (rT * (N - k + 1))));
 #ifdef LOCAL
         wmin = min(wmin, Wb);
 #endif
 #endif
         const int nP = (int)beam.size();
-        done += nP;
+        done += nP, lastP = nP;
         uint64_t un[8] = {}, aa[8] = {}, is[8];  // over the beam: ∪ ue, ∪ av, ∩ us
         fill(is, is + 8, ~0ULL);
         for (const St &s : beam)
@@ -1492,7 +1535,7 @@ vector<int> construct() {
             if (is[i >> 6] >> (i & 63) & 1) aO += os[i], aP += ps[i];
         }
         act.clear();
-        const size_t tree = nv.size();
+        lv[k] = tree.size();
         // Children scoring ≥ cut are dropped. Phase 0 expands every step-th parent and sets the cut from their
         // children so that ≈ mg times the keys needed remain; phase 1 expands the rest.
         const int step = k < N ? max(1, nP / 64) : 1;
@@ -1510,19 +1553,12 @@ vector<int> construct() {
                 if (e < 0) continue;
                 const int L = s.last;
                 const double *rL = &A[(size_t)(L < N ? eo[L] : N) * n];
-#if CONS_OP
                 // Arc L → v: column v and row L become used.
                 auto pl = [&](int a) { return !(s.ue[a >> 6] >> (a & 63) & 1); };  // agent placed
-                auto fut = [](double oi, double oo) {
-                    return CONS_OPM == 0 ? max(oi, oo) : CONS_OPM == 1 ? oi : CONS_OPM == 2 ? oo : 0.5 * (oi + oo);
-                    };
                 const int y = se[L];
                 const bool yu = y == N || !pl(y);             // L's AP successor is unplaced: loses its in-arc
                 const double ooL = yu ? s.oo : s.oo - pOut[L];  // else L was an out-orphan
-                const double sb = (s.reg + CONS_OP * 0.01 * fut(yu ? s.oi + pIn[y] : s.oi, ooL)) * fG + kB * (double)s.lb;
-#else
-                const double sb = s.reg * fG + kB * (double)s.lb;
-#endif
+                const double sb = (s.reg + op * ((yu ? s.oi + pIn[y] : s.oi) + ooL)) * fG + kB * (double)s.lb;
                 // Candidates: e; unless it is forced, also the CONS_K smallest rc(L, ·), less those with q > lim.
                 const double lim = cut - sb + 1e-9 * (1 + fabs(sb));
                 Ent cd[CONS_K + 2];
@@ -1533,11 +1569,7 @@ vector<int> construct() {
                     if (rk[L] != k) {
                         rk[L] = k;
                         auto out = [&](const Ent &x) { return !(un[x.v >> 6] >> (x.v & 63) & 1); };
-                        if (rw.empty()) {
-                            for (int i = 0; i < N; ++i)
-                                if (un[i >> 6] >> (i & 63) & 1) rw.push_back({rL[eo[i]], i, eo[i]});
-                            sort(rw.begin(), rw.end(), [](const Ent &a, const Ent &b) { return a.r != b.r ? a.r < b.r : a.id < b.id; });
-                        } else if ((int)rw.size() * 4 > nU * 5) rw.erase(remove_if(rw.begin(), rw.end(), out), rw.end());
+                        if ((int)rw.size() * 4 > nU * 5) rw.erase(remove_if(rw.begin(), rw.end(), out), rw.end());
                         ra[L] = (int)act.size();
                         int i = 0;
                         for (; i < (int)rw.size() && (int)act.size() < ra[L] + 20; ++i)
@@ -1566,7 +1598,6 @@ vector<int> construct() {
                     const int v = cd[j].v;
                     Ch c;
                     c.v = v, c.reg = s.reg + cd[j].r + (k == N ? rc(cd[j].id, N) : 0.0);
-#if CONS_OP
                     double oi = s.oi, oo = ooL;
                     const int x = sp[v];
                     if (x != L) {
@@ -1576,10 +1607,7 @@ vector<int> construct() {
                     if (y != v && yu) oi += pIn[y];
                     if (k == N) oi = oo = 0;
                     c.oi = oi, c.oo = oo;
-                    const double g = (c.reg + CONS_OP * 0.01 * fut(oi, oo)) * fG;
-#else
-                    const double g = c.reg * fG;
-#endif
+                    const double g = (c.reg + op * (oi + oo)) * fG;
                     c.lb = s.lb + dl[v];
                     if (g + kB * (double)c.lb >= cut) continue;
                     if (v != e) {
@@ -1603,7 +1631,7 @@ vector<int> construct() {
                         aO += os[qw * 64 + __builtin_ctzll(x)], aP += ps[qw * 64 + __builtin_ctzll(x)];
                     c.lb += oe[v] * aP - pe[v] * aO;
                     if (c.lb > B) continue;  // budget pruning
-                    const double sc = g + CONS_KAPPA * (double)c.lb / (double)B;
+                    const double sc = g + bs.kappa * (double)c.lb / (double)B;
                     if (sc >= cut) continue;
                     ks.push_back({sc, (uint32_t)pi << 9 | cd[j].id, (uint32_t)ch.size()}), ch.push_back(c);
                 }
@@ -1652,10 +1680,8 @@ vector<int> construct() {
             for (int j = qo[v]; j < qo[v + 1]; ++j)
                 if (le[sq[j]] <= k) ready(sq[j]);
             for (int s : rel[k + 1]) ready(s);
-            nv.push_back(eo[v]), np.push_back(p.nd), t.nd = (int)nv.size() - 1;
-            t.last = v, t.reg = c.reg, t.lb = c.lb, t.h ^= zb[v];
-#if CONS_OP
-            t.oi = c.oi, t.oo = c.oo;
+            tree.push_back(k2[i].t);
+            t.last = v, t.reg = c.reg, t.lb = c.lb, t.h ^= zb[v], t.oi = c.oi, t.oo = c.oo;
 #ifdef LOCAL
 #ifdef CONS_OPCHK
             if (k < N) {  // brute recomputation of both orphan sums
@@ -1671,10 +1697,9 @@ vector<int> construct() {
             }
 #endif
 #endif
-#endif
         }
         if ((int)nb.size() < Wb && cut < 1e300) {  // the cut was too low: redo the level
-            ++redos, mg *= 2, nv.resize(tree), np.resize(tree);
+            ++redos, mg *= 2, tree.resize(lv[k]);
             goto again;
         }
         if (nb.empty()) return {};
@@ -1684,29 +1709,41 @@ vector<int> construct() {
 #ifdef LOCAL
     const double tBeam = elapsed() - tb;
 #endif
-    ld bestP = -1;  // output: the final state with the most points
+    // Output: the final state with the most points (at most one per last agent).
+    ld bestP = -1;
     vector<int> perm(N), best;
-    for (const St &s : beam) {
-        for (int j = N - 1, d = s.nd; j >= 0; --j, d = np[d]) perm[j] = nv[d];
+    for (int i = 0; i < (int)beam.size(); ++i) {
+        for (int j = N, q = i; j >= 1; --j) {
+            const uint32_t t = tree[lv[j] + q];
+            perm[j - 1] = t & 511, q = t >> 9;
+        }
         Eval e = fullEval(perm);
         if (e.valid && e.points > bestP) bestP = e.points, best = perm;
+#ifdef LOCAL
+        if (!e.valid || e.cost != beam[i].lb) cerr << "BEAM STATE MISMATCH: " << e.reason << " cost " << e.cost << " vs " << beam[i].lb << "\n";
+#endif
     }
 #ifdef LOCAL
     cerr << fixed << setprecision(6) << "construct: W " << W0 << " min " << wmin << " best pts " << bestP
         << " states " << beam.size() << " redo " << redos << " beam=" << tBeam << " t=" << elapsed() << "\n";
-#if CONS_OP
 #ifdef CONS_OPCHK
     cerr << "orphan check: " << opChk << " states, " << opMis << " mismatches\n";
-#endif
 #endif
 #endif
     return best;
 }
 #endif
 
+struct Anneal {  // settings of one SA run
+    double stop = TLIM;  // end of the run, polish included
+    double tm = 1;       // temperature factor
+    bool restarts = true;
+    ll iters = 0;        // under FIXED_ITERS
+};
+
 // SA from a valid start; returns the best-f order (the caller checks it with fullEval).
-vector<int> anneal(const vector<int> &start) {
-    if (N < 2 || elapsed() >= TIME_LIMIT) return start;
+vector<int> anneal(const vector<int> &start, const Anneal &as) {
+    if (N < 2 || elapsed() >= as.stop) return start;
     SAState cur;
     cur.initSA(start);
     if (cur.cost > B || !fullEval(start).valid) return start;  // SA keeps Cost ≤ B: needs a valid start
@@ -1768,6 +1805,7 @@ vector<int> anneal(const vector<int> &start) {
         nth_element(samp.begin(), samp.begin() + samp.size() / 2, samp.end());
         T0 = samp[samp.size() / 2] * T0MUL;
     }
+    T0 *= as.tm;
     const double T_END = T0 * TENDR;
     checkSA(cur, "calibration");
 
@@ -1778,11 +1816,11 @@ vector<int> anneal(const vector<int> &start) {
 
     const double tStart = elapsed();
 #if POLISH
-    const double saStop = TIME_LIMIT - POLISH_RES - consRes;  // reserve for the end-game polish (M10b, M11e)
+    const double saStop = as.stop - POLISH_RES;  // reserve for the end-game polish (M10b, M11e)
 #else
-    const double saStop = TIME_LIMIT;
+    const double saStop = as.stop;
 #endif
-    const double span = max(1e-9, saStop - tStart);
+    [[maybe_unused]] const double span = max(1e-9, saStop - tStart);
     double T = T0, Tend = T_END;
 #if CONS_SW
     bool sw = false;
@@ -1833,8 +1871,8 @@ vector<int> anneal(const vector<int> &start) {
         if ((iters & 255) == 0) {
 #endif
 #ifdef FIXED_ITERS  // deterministic mode (M7)
-            if (iters >= (long long)FIXED_ITERS) break;
-            frac = (double)iters / (double)FIXED_ITERS;
+            if (iters >= as.iters) break;
+            frac = (double)iters / (double)as.iters;
 #else
             double now = elapsed();
             if (now >= saStop) break;
@@ -1848,7 +1886,7 @@ vector<int> anneal(const vector<int> &start) {
                 runStart = lastImp = frac, Trun0 = T0 * CONS_TM, Tend = T_END * CONS_TM;
             }
 #endif
-            if (!sw && RS_STAG > 0 && frac - lastImp > RS_STAG && 1 - frac > RS_MINLEFT) {  // M9c restart
+            if (!sw && as.restarts && RS_STAG > 0 && frac - lastImp > RS_STAG && 1 - frac > RS_MINLEFT) {  // M9c restart
                 if (RS_MODE == 0) cur.initSA(start);
                 else cur.initSA(best), randomWalk(cur, R, RS_KICK);
                 checkSA(cur, "restart");
@@ -1968,7 +2006,7 @@ vector<int> anneal(const vector<int> &start) {
 #ifdef FIXED_ITERS
         best = polishOrder(best, elapsed() + TIME_LIMIT);  // to a local optimum (safety deadline only)
 #else
-        best = polishOrder(best, TIME_LIMIT - consRes);
+        best = polishOrder(best, as.stop);
 #endif
     }
 #endif
@@ -2006,45 +2044,79 @@ int main(int argc, char **argv) {
         return 0;
     }
 
-    vector<int> init = buildInitial();
-    Eval eInit = fullEval(init);
+    vector<int> init = buildInitial(), out = init;
+    Eval eInit = fullEval(init), eOut = eInit;
+    // Hard rule (IM-7): only valid checked orders replace the initial one.
+    auto take = [&](const vector<int> &p, [[maybe_unused]] const char *name) {
+        Eval e = fullEval(p);
+        const bool better = e.valid && (!eOut.valid || e.points > eOut.points);
+        if (better) out = p, eOut = e;
+#ifdef LOCAL
+        cerr << name << (better ? " (new best): " : ": ") << (double)e.points << (e.valid ? "" : " INVALID") << "  t=" << elapsed() << "\n";
+#endif
+        return e;
+    };
+    Anneal full;
+#ifdef FIXED_ITERS
+    full.iters = FIXED_ITERS;
+#endif
 #if CONS  // M11e (U-16): construct first on constrained instances
+    auto polished = [&](const vector<int> &p, double stop) {
+#if POLISH
+        if (p.empty()) return p;
+        if (!candK) buildCandidates((double)(QsumM + fullEval(p).Gm) * 1e-3);
+#ifdef FIXED_ITERS
+        return polishOrder(p, elapsed() + TIME_LIMIT);
+#else
+        return polishOrder(p, stop);
+#endif
+#else
+        return p;
+#endif
+    };
     bool con = M > 0;
     for (int v = 0; v < N; ++v) con |= lo[v] != 1 || hi[v] != N;
     if (N >= 3 && con && tightOk && elapsed() < TIME_LIMIT / 2) {
-        setSmithKeys(0), consOrd = construct();
-        if (fullEval(consOrd).valid) consRes = POLISH_RES;
-        else consOrd.clear();
-    }
-#endif
-    vector<int> sa = eInit.valid ? anneal(init) : init;
-    Eval eSA = fullEval(sa);
-    // Hard rule (IM-7): print the valid checked order with the most points, else the initial.
-    const vector<int> *out = (eSA.valid && (!eInit.valid || eSA.points >= eInit.points)) ? &sa : &init;
-#if CONS
-    vector<int> cp = consOrd;  // the construction, polished (M11e)
-#if POLISH
-    if (!cp.empty()) {
-        if (!candK) buildCandidates((double)(QsumM + fullEval(cp).Gm) * 1e-3);
+        setSmithKeys(0);
+        Beam bs;
+        auto build = [&](double w, double t) {  // a beam; keeps the better construction
+            bs.w = w, bs.tEnd = t;
+            vector<int> p = construct(bs);
+            const Eval e = fullEval(p);
+            if (e.valid && (consOrd.empty() || e.points > fullEval(consOrd).points)) consOrd = p;
+        };
+        build(TTW ? TTW_W : CONS_W, elapsed() + (TTW ? 0.25 : CONS_T));
+        if (TTW && consOrd.empty()) build(CONS_W, elapsed() + CONS_T);  // the narrow beam died
+        if (TTW && eInit.valid && !consOrd.empty()) {
+            const Eval eC = take(polished(consOrd, elapsed() + POLISH_RES), "narrow beam");
+            Anneal sh;
 #ifdef FIXED_ITERS
-        cp = polishOrder(cp, elapsed() + TIME_LIMIT);
-#else
-        cp = polishOrder(cp, TIME_LIMIT);
+            sh.iters = (ll)(FIXED_ITERS * TTW_T / 4.0) / 256 * 256, full.iters -= sh.iters;
 #endif
+            sh.stop = elapsed() + TTW_T, sh.restarts = false;
+            vector<int> keep;
+            swap(keep, consOrd);  // no switch to the construction in the short SA
+            const Eval eS = take(anneal(init, sh), "short SA");
+            swap(keep, consOrd);
+            const double lead = (double)(logl(eC.points) - logl(eS.points));
+#ifdef LOCAL
+            cerr << "lead " << lead << "\n";
+#endif
+            if (lead > TTW_HI) {
+                bs.wmax = max(bs.wmax, 65536.0);
+                build(TTW_WMAX, TIME_LIMIT - TTW_L);
+                full.tm = CONS_TM, full.restarts = false, init = consOrd;
+#ifdef FIXED_ITERS
+                full.iters = (ll)(FIXED_ITERS * TTW_L / 4.0) / 256 * 256;
+#endif
+            }
+        }
+        if (!consOrd.empty()) full.stop -= POLISH_RES;
     }
 #endif
-    Eval eCP = fullEval(cp);
-    if (eCP.valid && eCP.points > (out == &sa ? eSA.points : eInit.valid ? eInit.points : -1)) out = &cp;
-#endif
-#ifdef LOCAL
-    cerr << "initial: ";
-    printEval(eInit, cerr);
-    cerr << "SA best: ";
-    printEval(eSA, cerr);
+    if (fullEval(init).valid) take(anneal(init, full), "SA");
 #if CONS
-    cerr << "construction polished: ", printEval(eCP, cerr);
+    if (!consOrd.empty()) take(polished(consOrd, TIME_LIMIT), "construction");
 #endif
-    cerr << "printed " << (out == &sa ? "SA" : out == &init ? "initial" : "construction") << "  time " << elapsed() << "\n";
-#endif
-    printOrder(*out);
+    printOrder(out);
 }
