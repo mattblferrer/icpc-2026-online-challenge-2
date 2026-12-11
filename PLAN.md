@@ -212,8 +212,8 @@ Already ruled out: a heavier cost price and pruning by Smith's bound (IR-23).
 | --- | --- | --- | --- | --- |
 | o1 | [x] | **Done (E-147 to E-149, F-57): 4 / 85 timed deaths at t 2 (0 / 86 at t 2.3); A passes (t 2.3: 1 fixed-width death against 9, 59 tests +0.43, fresh2 +1.22), B fails (2 near-miss tests, needs 3).** **Count the deaths** on tight tests: timed, and at fixed width for t 2, 2.15 and 2.3. No change to `main.cpp`. | Stop if under 2% of the timed runs that use the priced beam die. Otherwise A and B are judged separately, see below. | Sonnet / medium |
 | o2 | [ ] | **Lab version of the repair**, on the near misses found in o1. | Beats the fallback on ≥ 80% of them, by ≥ 1% on average. | Opus / high |
-| o3 | [ ] | **Port** what passed. | `submit.cpp` < 64,000 characters; with the fix off, output identical to M13i. | Opus / high |
-| o4 | [ ] | **Timed A/B** against M13i, then the user submits. | See below. | Sonnet / medium |
+| o3 | [x] | **Done (IM-65): `PR_T` 2.3, `submit.cpp` 59,607 chars, 0 invalid in 69 runs, ≤ 4.83 s.** **Port** what passed. | `submit.cpp` < 64,000 characters; with the fix off, output identical to M13i. | Opus / high |
+| o4 | [x] | **Done (E-150): tight +1.22 / +3.11 fast / slow, rest +2.61 / −1.08, 0 invalid; gate passed.** | **Timed A/B** against M13i, then the user submits. | See below. | Sonnet / medium |
 
 **Rules.** Run everything in Git Bash from the repo root, with nothing else running during timed runs (F-46). After o1 and after o2, report and ask the user before going on. Cost guess: $0.30 for o1, $0.50 to $1 for o2, $1 to $2 for o3 and o4.
 

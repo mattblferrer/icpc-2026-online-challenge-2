@@ -1624,7 +1624,7 @@ vector<double>d(N,0);
 [[maybe_unused]]double err=0;
 int its=60;
 for(int it=0;;++it){
-const double t=2.0*1000*pow(5.0,1-min(1.0,floor(8*it/(0.6*its))/8));
+const double t=2.3*1000*pow(5.0,1-min(1.0,floor(8*it/(0.6*its))/8));
 if(t!=P.t)P.setT(t),P.open(0);
 if(!(it%3))P.few=false;
 if(!P.pass())return{};
