@@ -155,7 +155,7 @@ Actual tokens and cost per milestone are logged in [COST.md](COST.md).
 | 12e c-2 | [x] | **Rejected (E-105, F-41, IR-18): +0.18% in ≈ 1 s on the gate set (gate +0.3%); the SA end states are window-optimal (exact DP at w 16: +0.013%), only pc-mixed gains (+0.6 to +0.9%).** **Window repair with the beam: prototype and measurement (U-20).** Scratch tool `bin/m12ec/lns.cpp` (includes `main.cpp` for the parser and `fullEval`): pick a window of w positions of a valid order, rebuild it with a beam on the window (AP reduced costs over the window agents plus the boundary arcs, Smith bound on the window cost, exact completion test, intra-window precedence, budget slack), accept a strictly better window, slide over the order until the budget runs out. Measured on 32M FIXED_ITERS outputs of M12e(b) for cw, plantr, tune, holdout, large and pc: % gain per family against window count and time (w, W, K). Gate: ≥ +0.3% on cw, edge, random and pc none / prec / mixed within ≈ 1 s at N = 500; then integrate behind a macro and A/B. | Opus / high (`solver-dev`) | New exact window objective and feasibility; must agree with `fullEval`. |
 | 12e c-3 | [x] | **Portfolio rejected (E-106, IR-19): one tuned beam does as well at 1× compute and better at 2×. By-product: `CONS_KAPPA=1.4 CONS_OP=300 CONS_OPM=3` is +3.8 at 32M, +2.9 timed on 148 tests and +5.3 timed on 48 fresh tests (E-107); now the default (U-22, IM-55). CF 896.661, +0.04 vs M12e(b) (E-108): #23 −0.92, the rest +0.96.** **Two-beam portfolio (U-21).** Two differently tuned beams at half width each against one at full width, construction only; a 32M screen if promising. | Opus / high (main session) | Construction code and judging noisy comparisons. |
 | 12e c-4 | [x] | **Done (IM-56, E-110, E-111): ≈ 3.3× faster with identical output; width raised to W 4096 at 0.6 s, timed +5.9 (fast cores) and +9.4 (slow cores) over 148 tests. CF 899.851, +3.19 (E-112).** **Beam speed pass (U-23).** Make `construct()` ≥ 1.3× faster at equal width with identical output: an availability bitset per state, rows of candidates compacted as agents get placed in every state, children pruned by a cheap exact lower bound on their score before the Smith sums, block skipping in the T* test. Then spend the time on width: raise `CONS_W` / `CONS_WMAX` and run a pinned timed A/B at `CONS_T` 0.6. | Opus / high (`solver-dev`), then Sonnet / medium for the A/B | Exactness-critical rewrite of the beam; identity checks decide. |
-| 13 | [ ] | **New ideas after E-109 (U-24).** 13a, 13g, 13h, 13i and 13j are done, 13b rejected; 13h also covers 13c. On CF 22 of 25 tests go to the wide beam (F-45); 13d and 13f only help the 3 tests left to the SA. The CF figures are guesses, not measurements. | | |
+| 13 | [ ] | **New ideas after E-109 (U-24).** 13a, 13g, 13h, 13i and 13j are done, 13b rejected; 13h also covers 13c. On CF about 21 of 25 tests go to the wide beam (F-45, E-133); 13d and 13f only help the 4 left to the SA. 13k is rejected. The CF figures are guesses, not measurements. | | |
 | 13a | [x] | **Done (IM-57, F-44, E-113, E-114, E-118): timed +14.1 fast / +23.9 slow over 196 tests. CF 902.572, +2.72 (E-119).** **Time to the winner** (guess +1.5 to +2.5 on CF). Today every test gets 0.6 s of beam and ≈ 4 s of SA, but the SA adds 0.07% where the construction wins, and width adds nothing where the SA wins by > 0.5% (E-109). Run a narrow beam and a short SA, then give the remaining time to the leader: a much wider beam plus a short low-T SA and polish, or the full SA; keep today's split when it's close. Step 1: choose the rule offline on the 148 tests plus the 48 fresh ones in `bin/m12ec/fresh` (E-109's 123 of 125 used a full SA run, so a short one will predict worse). Step 2: implement behind a macro. Gate: pinned timed A/B ≥ +5 on the 148 tests, positive on the fresh ones, no family clearly down. Check the order tree's memory at the new widths (8 bytes × W × N, F-39). | Opus / high | Changes the time budget of every test; a wrong rule loses points. |
 | 13b | [x] | **Rejected (E-115 to E-117, IR-20): no gain on untuned tests.** **Race beam settings inside 13a** (guess +0.3 to +0.8 on top). The best of κ, orphan bound and mirrored (back to front) differs by test: oracle +12.85 vs +4.20 for the tuned beam alone (E-109). Run several settings narrow, drop the worst, widen the best (successive halving). It only pays with 13a's larger beam budget (E-106, IR-19). Might recover part of CF #23 (E-108), but judge it on the local totals, not on that test. Needs the mirrored instance from `bin/m12ec/pf.cpp`. Gate: ≥ +2 over 13a, timed. | Opus / high | New construction code plus a selection rule. |
 | 13c | [x] | **Covered by 13h: its prices include the token cost (IM-60).** **Cost-aware beam guidance** (guess 0 to +3). The assignment problem behind the beam's reduced costs uses S − λR only, so its arcs ignore the cost, and many can't be used in a cheap order. Add a penalty to each arc for the cost its two agents force (e.g. growing with the distance of their Smith ranks), or prices taken from the positions in a first narrow-beam solution. Test it on construction alone first (`bin/m12ec/pf.py`, `pairs.py`, ≈ 2 min per batch). Gate: ≥ +2 dPipe over the tuned beam, cw not down; then a 32M screen and a timed A/B. | Opus / xhigh | Open-ended: the right penalty isn't known. |
@@ -166,12 +166,17 @@ Actual tokens and cost per milestone are logged in [COST.md](COST.md).
 | 13h | [x] | **Done (IM-60, F-48, E-124 to E-129): position prices, re-solved at every level, guide the wide beam; timed +64.9 fast / +63.6 slow over 167 tests (+0.9%), +1.4% on the untuned ones. CF 907.067, +3.75 (E-130).** **Re-price the beam as it goes (proposed; replaces the first idea of 13c).** The assignment behind the reduced costs is solved once, for the empty order. As agents are placed, its bound on the remaining gain goes stale: the tuned orphan bound carries a weight of 3 and the cost bound 1.4, which says both are too loose. Every ≈ 50 levels, re-solve the assignment for the agents still unplaced, with only the arcs still possible at that position, and recompute every state's score from the new prices (a few ms each, against 3.5 s of beam). Guess +1 to +4, about 50% to work. Test construction alone first (`bin/m13/cons.py`, W 4096 and 16384, plus `--fresh2`). Gate: ≥ +5 at W 16384 on the wide-class tests, also up on the fresh ones. | Opus / xhigh | New bound in the beam; the remaining problem and the dedup have to stay consistent across states. |
 | 13j | [x] | **Done (IM-62, E-131, E-132): timed +3.4 fast / +3.2 slow vs M13h on 80 near-threshold tests. CF 907.141, +0.07 (E-133): #6 and #19 gained 1.5, the rest lost 1.4, partly to less CPU.** **Beam or SA: use the budget too** (proposed; guess +1 on CF). With `TTW_HI` at −0.03, CF #6 and #19 moved from the SA to the beam and lost 1.2 together (E-130). Locally the same rule gains on random and risk but loses on the budget-tight cost and pc-prec tests, so allow a negative lead only when the short SA's cost is well under B. Set it on the local data of E-128, not on the CF tests. Gate: no loss on random and risk, and cost and pc-prec back to M13g's level, in a timed A/B. | Opus / medium | Small rule change on data that already exists. |
 | 13i | [x] | **Done (IM-63, F-50, E-134 to E-137): 2.5 to 4.5× the width and two pricing passes per level; timed +19.3 fast / +24.4 slow vs M13j on 200 tests (+0.22% / +0.28%). CF 909.497, +2.36 (E-138).** **Speed pass on the priced beam** (proposed; guess +0.5 to +1 on CF). A doubling of the width is worth ≈ 0.14% (F-48). Store the matrix in 16 bits (the pass is limited by memory), and speed up the child loop and the state update after a repricing. Gate: ≥ 1.5× the average width in a timed run, then a timed A/B. | Opus / high | Exactness-critical inner loops. |
+| 13k | [x] | **Rejected at step k0 (E-139, IR-26): immediate returns are only 5.4% of the repeat visits.** **No immediate returns in the pricing pass** (U-27; guess +1 to +3 on CF, about 40% to work). The prices come from a path that may visit an agent several times, so it can go u → v → u where both arcs are good, and h comes out too optimistic. Forbid that. First a cheap diagnostic, then a lab version at fixed width, then the port. Gate: ≥ +5 at W 4096 on the 59 tuned wide-class tests and also up on fresh2, then a timed A/B. Steps, formulas and gates: "13k in detail" below. | Opus / xhigh | Open-ended change to the bound; the gain isn't known. |
+| 13l | [x] | **Rejected (E-140, IR-27): at most +1.3 of the +5 wanted.** **Next-step check** (U-28): score a partial order's next step with only the agents it hasn't placed yet. Scratch test at fixed width. | Opus / high | Small, well-defined change. |
+| 13m | [x] | **Done (E-141, E-142): m1 unclear (cost + prec +0.53% at 10× iterations), m2 keeps 0.005.** **Headroom of the SA's tests** (planned, U-29; worth at most ≈ 0.9 on CF). Measurement only, no change to `main.cpp`: does a 10× longer SA score clearly higher on tight-budget tests, and is the beam-or-SA threshold still right after 13i? Commands and gates: "13m in detail" below. | Sonnet / medium (`bench-runner`) | Only builds, runs and reading the results. |
 | — | — | Doc upkeep: DECISIONS.md rows, ticking boxes, lint fixes | Haiku / low | Mechanical edits. |
 
 Record results and anything tried in DECISIONS.md as you go, including ideas that didn't help.
 
 ### Where to start (as of 2026-12-11, after 13i)
 
+- **Next:** user decision after 13m (E-141: a 10× longer SA gives cost + prec +0.53%, in the unclear band; E-142: `TTW_HB` stays 0.005). See "13m in detail" below. 13k stopped at its diagnostic k0 (E-139, F-52, IR-26), and 13l, the next-step check, failed its gate (E-140, IR-27).
+- **Scratch tools in `bin/m13k/`:** `mkdiag.py` (makes `diag.cpp` from `main.cpp`), `diag.py` (repeat visits by gap on the 59 tests, ≈ 20 s), `mklab.py` (makes `lab.cpp`, the next-step check behind `LA`), `pscr.py` (as in `bin/m13i/`, own cache).
 - **Current best:** `7dc942c` (M13i), CF **909.497** (E-138). Rank 50 was at 908.3 on 2026-12-10 and is 910.5 on 2026-12-11; rank 1 is 914.4 (F-51). The contest ends 2026-12-22 10:59 UTC.
 - **13a done, 13b rejected (2026-12-11):** 13a is in `main.cpp` and `bin/submit.cpp`, committed as `f81876f`, CF 902.572 (E-119). Read IM-57, F-44, F-45 and E-113 to E-119. 13g done (IM-58), committed as `d560385`.
 - **13h done (2026-12-11):** committed as `39248d5`, CF 907.067. Read IM-60, F-48, F-49 and E-124 to E-130. 13j done, committed as `e7a77fd` (IM-62, E-131 to E-133). 13i done, committed as `7dc942c`, CF 909.497 (IM-63, E-134 to E-138). Timed A/Bs: use `tools/iab.py`, not `bench.py --ab` (F-46).
@@ -183,7 +188,108 @@ Record results and anything tried in DECISIONS.md as you go, including ideas tha
   - `pf.py` + `pairs.py`: construction-only scores of beam variants and their estimated effect on the total, ≈ 10–20 s per variant. Run with `SRC=main.cpp`; the default `pf.cpp` is the old, slow beam plus the mirrored variant (`CONS_MIR`), which 13b would have to port to the new beam. Results are cached in `pf.json`.
   - `sa_only.txt`: the SA-only reference (32M, 2 seeds, 148 tests) that `pairs.py` reads.
   - `fresh/`: 48 tests no setting was tuned on. `ident.py` (identity on 44 tests, use `JOBS=3`), `final2.py` (validity and time of a submission build), `wtab.py` (tables of the timed A/Bs).
-- **Baseline for timed A/Bs:** build `git show e7a77fd:main.cpp`. `bin/main_best.exe` is still M11e.
+- **Baseline for timed A/Bs:** build `git show 7dc942c:main.cpp` (M13i). `bin/main_best.exe` is still M11e.
+
+### 13m in detail: headroom of the SA's tests
+
+**Question.** On CF, #6 and #19 go to the SA and swing by 0.4 to 1.1 points between runs (E-133, E-138). Is there something to gain there? Two measurements on local tests:
+
+- **m1:** does the SA score higher with 10× the iterations?
+- **m2:** is the beam-or-SA threshold `TTW_HB` 0.005 (IM-62) still right? E-131 set it before 13i made the beam wider.
+
+**What to expect.** #6, #13 and #19 add up to 102.7 points on CF (M13i), so 1% on them is 1 point. At half the time, #6 lost 1.1% while #13 and #19 hardly changed (E-92, RESULTS.md). Doubling 32M iterations gave pc-prec +0.33% and cost +0.16% (E-90). One trial 10× run gave +0.9% (`prec-a0-mixed-sl0.15_n500_s13`: 41.73 to 42.11). That tight local tests resemble #6 and #19 is a guess (E-130).
+
+**Rules.** Don't edit `main.cpp`. Run everything in Git Bash, from the repo root. Stop after m3 and ask the user. #23 goes to the beam, so this doesn't cover it.
+
+**m0: start, and make the test lists** (50 tight tests; the 34 of them that go to the SA). Save this as `bin/m13m/lists.py`:
+
+```python
+import json
+L = json.load(open('bin/m13j/leads.json'))
+T = sorted({r['file'].replace('\\', '/') for r in json.load(open('bin/m13j/forced.json'))})
+T = [f for f in T if L[f][1] > .6]
+S = [f for f in T if L[f][0] <= .005]
+for n, x in (('tight', T), ('sa', S)):
+    open('bin/m13m/%s.txt' % n, 'w', newline='\n').write('\n'.join(x) + '\n')
+print(len(T), len(S))
+```
+
+```sh
+python scripts/cost.py mark 13m
+python bin/m13m/lists.py   # must print: 50 34
+```
+
+**m1: the SA at 96M (about a normal run, F-47) and 960M iterations, 4 seeds.** ≈ 12 minutes: run it in the background.
+
+```sh
+SA="-DTTW_HI=9 -DTTW_HB=9 -DTLIM=600"
+python tools/sweep.py s96="$SA" s960="$SA -DTTW_T=0.03 -UFIXED_ITERS -DFIXED_ITERS=960000000" --iters 96000000 --seeds 4 --set none --files $(cat bin/m13m/sa.txt)
+```
+
+- `TTW_HI=9 TTW_HB=9` sends every test to the SA. **Keep `TLIM=600` and `TTW_T=0.03`:** without them the short SA also gets 10× longer, so the main SA starts after 4.7 s and returns at once, without an error. `TTW_T=0.03` keeps the short SA at 7.2M iterations in both.
+- `sweep.py` ends with `saved: ...json`; its `runs` list has `test`, `variant`, `seed`, `points` and `valid`. Check that all are valid.
+- Report by family (cost 11 tests, mixed 10, prec 8, dense 5), and for cost + prec together, which are the closest to #6 and #19: mean points at 96M and 960M and the change in %; the mean standard deviation between seeds at 96M, in %; the mean of the best of 4 seeds at 96M. Also list the five tests with the largest change.
+
+**m2: beam against SA, timed.** ≈ 5 minutes: run it in the background, with nothing else running (F-46).
+
+```sh
+g++ -O2 -std=c++17 -DTTW_HI=9 -DTTW_HB=9 main.cpp -o bin/m13m/sa.exe
+g++ -O2 -std=c++17 -DTTW_HI=-9 -DTTW_HB=-9 main.cpp -o bin/m13m/beam.exe
+python tools/iab.py bin/m13m/forced.json sa=bin/m13m/sa.exe beam=bin/m13m/beam.exe --files $(cat bin/m13m/tight.txt) --reps 2
+sed 's#bin/m13j/forced.json#bin/m13m/forced.json#' bin/m13j/an.py > bin/m13m/an.py
+python bin/m13m/an.py
+```
+
+Read only the `TIGHT` block. A line `HI x` gives the total gain if tests with a lead above x go to the beam instead of the SA. Before 13i (E-131): 0.005 +4.54 fast / +5.40 slow, 0 +4.31 / +6.46, 0.0075 +3.50 / +3.98.
+
+**m3: decide, log, stop.**
+
+| Result | Conclusion |
+| --- | --- |
+| m1: cost + prec gain ≥ 1% at 960M | Headroom. Ask the user about a faster or better SA (13f, 13d, 13e). 2 to 3× the speed would get perhaps a third of it, ≈ +0.3 on CF. |
+| m1: 0.5% to 1% | Unclear: report it and ask. |
+| m1: under 0.5% | No headroom: leave the SA alone. |
+| m2: another threshold beats 0.005 by ≥ 1.5 on fast **and** slow cores | Propose it as the new `TTW_HB`. It needs its own timed A/B on fresh tests first, since these tests picked it. |
+| m2: anything else | Keep 0.005. |
+
+The two are independent: m2 can pass when m1 fails. Log each as an E- row in DECISIONS.md (next: E-141), plus an IR- row (next: IR-28) if both fail. Tick 13m, update "Where to start", and add a COST.md row from `python scripts/cost.py since 13m --row "13m"`. Cost guess: $0.50 to $1.
+
+### 13k in detail: no immediate returns in the pricing pass
+
+**Stopped at k0 on 2026-12-12 (E-139).** Steps k1 to k4 were not started.
+
+**The weakness.** `Pricer::pass` (IM-60) sums over all paths through the positions, with no memory of the agents already visited. The prices only make each agent visited once *on average*, so a path may still go u → v → u. Two agents tied by precedence can't do that (one of the two arcs is forbidden), so expect the most from cw, edge and flat.
+
+**Why it might pay.** Better prices have paid before at equal width: a second pass per level was worth +6 to +7 on the 59 tests (E-135), nearly two doublings of the width. A doubling is worth about 0.14% (F-48), ≈ 3.7 points there.
+
+**Formulas.** K(u, v) = exp(−rc/t) (`Ks`), ν_k(v) = node weight (`nu`), S_k(v) = backward sum (`b`), F_k(v) = forward sum (`f`).
+
+- D_k(u→v), the part of S_k(v) that goes straight back to u: D_k(u→v) = K(v, u) · ν_{k+1}(u) · (S_{k+1}(u) − D_{k+1}(v→u)), with D_N = 0.
+- Backward: S_k(v) = Σ_w K(v, w) · ν_{k+1}(w) · (S_{k+1}(w) − D_{k+1}(v→w)).
+- Forward: φ_k(u→v) = K(u, v) · ν_k(v) · (F_{k−1}(u) − φ_{k−1}(v→u)) and F_k(v) = Σ_u φ_k(u→v), with φ = 0 at the start position.
+- Visits at (k, v): F_k(v) · S_k(v) − Σ_u φ_k(u→v) · D_k(u→v).
+- Beam: a child v placed after L at level k is scored with h = −t · ln(S_k(v) − D_k(L→v)). Candidates are listed once per (level, L), so only L's partners need a patch. The EDF child needs it too. `St::g` doesn't contain h, so the states don't change.
+
+**Keeping it cheap.** D matters only where both arcs are good. Keep it for each agent's `PR_NM` (start at 8) partners with the largest K(u, v) · K(v, u), made symmetric, and take D = 0 elsewhere. The dense AVX kernels stay as they are, plus a sparse correction per level. That is ≤ 8,000 arcs × 500 levels, ≤ 16 MB. Guess: 10 to 40% more time per pass.
+
+**Pitfalls.**
+
+- `PR_NM` 0 must give M13i's output byte for byte.
+- In pruned passes, blocks that aren't used keep old values of `nu` and `f`. A partner whose node isn't used at that position must count as D = 0, φ = 0.
+- D and φ are in the scale of their level's `b` and `f`, which are divided by their maximum at every level.
+- S is now a difference of floats. Keep it at ≥ 1e-6 × the uncorrected sum.
+
+| Step | Done | What | Gate | Model / effort |
+| --- | --- | --- | --- | --- |
+| k0 | [x] | **Diagnostic, no new algorithm.** Scratch copy `bin/m13k/diag.cpp`. Sample 200 paths from the relaxed problem before the beam and after levels 125, 250 and 375, at W 4096 on the 59 tests. Count repeat visits by gap (2, 3–4, 5–16, more) and by family, and the share of the gap-2 ones that 4, 8 or 16 partners cover. | Stop if gap 2 is under 10% of the repeats (threshold is a guess). If gaps 3 to 16 dominate, ask the user about a longer memory instead. | Opus / xhigh |
+| k1 | [ ] | **Lab version.** `bin/m13k/lab.cpp` with `PR_NM`, and a switch for the beam part alone. Check S and the visits against full enumeration of the allowed paths on tiny instances (N ≤ 6, all partners kept), then `PR_NM` 0 against M13i. | Relative error ≤ 1e-3; identical output at 0. | Opus / xhigh |
+| k2 | [ ] | **Screen at fixed width** with a copy of `bin/m13i/pscr.py` (own cache): the baseline (W 4096: +47.7, E-135), then pass only, beam only, both. Run W 4000 and 4096 and take the mean, since the noise is ≈ ±2. Then at most four variants (`PR_NM` 16, `PR_T` 1.7, `PR_ETA` 0.15 and 0.25), and `-s fresh2` for the winner only. | **≥ +5 on the 59 tests, and up on fresh2.** Otherwise stop, log it as rejected and park the code on a branch (U-14). | Opus / xhigh |
+| k3 | [ ] | **Port to `main.cpp`.** Make room first: `submit.cpp` is at 63,969 characters, and `strip.py` can drop the 68 `#ifndef X` / `#endif` guards around macro defaults (−1,474 characters; check that the assembly is identical). Then the port, `stress.py` on the debug build, and the pass time with `prof.py`. | `submit.cpp` < 64,000 characters; no invalid output; mean width ≥ 70% of M13i's. | Opus / high |
+| k4 | [ ] | **Timed A/B** against M13i with `tools/iab.py`, on the 200 N = 500 tests of E-137, fast and slow cores. Then validity, time and memory of the submission build (`bin/m13/final.py`), and the user submits. | ≥ +8 (≈ 0.1%) on both core types, fresh2 up, no family under −0.3%, 0 invalid, ≤ 4.85 s, ≤ 200 MB. | Sonnet / medium (`bench-runner`) |
+
+**Cost guess:** $1 to $2 if it stops at k0, $5 to $10 in all (13h was $13.01, 13i $6.45). Started with `cost.py mark 13k`.
+
+**If it fails:** the second choice is the tests that swing most between runs: #6 and #19 (both on the SA) and #23 (on the beam). Their best runs are worth at most about 0.9 (E-138), and IR-23 has already ruled out simple cost-price tweaks. Ask the user first.
 
 ### Where to start before M12 (as of 2026-12-10, after research round 3)
 
