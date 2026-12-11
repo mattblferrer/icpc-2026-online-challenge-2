@@ -2,6 +2,7 @@
 // CF 2291A "Multi-Agent Collaboration Routing" — see PLAN.md.
 
 #include <bits/stdc++.h>
+#include <immintrin.h>
 using namespace std;
 using ll = long long;
 using ld = long double;
@@ -1280,7 +1281,7 @@ vector<int> polishOrder(const vector<int> &start, double deadline) {
 #define TTW_T 0.3  // s: the short SA, with its polish
 #endif
 #ifndef TTW_HI
-#define TTW_HI 0.005  // ln(construction / short SA) above it: the wide beam gets the time; else the SA
+#define TTW_HI -0.03  // ln(construction / short SA) above it: the wide beam gets the time; else the SA (13h; 0.005 before)
 #endif
 #ifndef TTW_L
 #define TTW_L 0.3  // s: low-T SA and polish after the wide beam
@@ -1342,7 +1343,7 @@ struct Assign {
 } asg;
 double asgF = 0;  // 1 / (1000 (Q + G)), G the gain of the assignment
 
-void buildAssign() {
+void buildAssign(double gain = -1) {  // gain ≥ 0: λ from it instead of the assignment's own
     const int n = N + 1;
     vector<char> &al = asg.al;
     vector<double> &A = asg.A;
@@ -1360,12 +1361,14 @@ void buildAssign() {
         G += r / 1000.0, mx = max(mx, r / 1000.0);
     }
     G -= mx;
-    for (int it = 0; it < 2; ++it) {
+    if (gain >= 0) G = gain;
+    for (int it = gain >= 0; it < 2; ++it) {
         const double lam = 0.002 * (Q + G);
         for (int x = 0; x < n; ++x)
             for (int y = 0; y < n; ++y)
                 A[(size_t)x * n + y] = al[(size_t)x * n + y] ? -(x < N && y < N ? S(x, y) - lam * R(x, y) : 0.0) : 1e9;
         hungarian(n, A, su);
+        if (gain >= 0) break;
         G = 0;
         for (int x = 0; x < N; ++x)
             if (su[x] < N) G += S(x, su[x]) / 1000.0;
@@ -1735,6 +1738,588 @@ vector<int> construct(const Beam &bs) {
 #endif
     return best;
 }
+// ----
+// Beam with position prices (13h). They come from a relaxed problem: a path over positions k0+1..N that may visit an
+// agent several times. An arc costs rc(u, v) (reduced costs), v at position k costs c(pin[v]·Ts[k−1] + O[v]·Ps[k]) − pi[v]:
+// the token cost linearised around a reference (Ts: ΣO up to a position, Ps: Σpin after it). pi is adjusted until, over
+// paths of probability ∝ exp(−cost/t), v's expected visits are 1 (from k0 > 0: the share of the beam's states where v is
+// unplaced). h(k, v) = −t·ln Σ exp(−cost/t) over the paths from v at k to the end; h + Σ pi over the unplaced agents
+// estimates the cost of completing a state. Unit: 1/1000 of S.
+#ifndef PRICE
+#define PRICE 1
+#endif
+#if PRICE && !defined(__x86_64__)  // the AVX2 kernels need 16 registers
+#undef PRICE
+#define PRICE 0
+#endif
+#if PRICE
+#ifndef PR_W
+#define PR_W 1024  // width at N = 500 under FIXED_ITERS
+#endif
+#ifndef PR_WMAX
+#define PR_WMAX 65536
+#endif
+#ifndef PR_T
+#define PR_T 2.0  // final temperature, in units of S
+#endif
+#ifndef PR_T0
+#define PR_T0 5.0  // initial temperature / final
+#endif
+#ifndef PR_ITS
+#define PR_ITS 60  // price iterations before the beam
+#endif
+#ifndef PR_RP
+#define PR_RP 1  // levels between two repricings (under FIXED_ITERS)
+#endif
+#ifndef PR_D
+#define PR_D 1  // 1: a repricing starts with a step from the previous pass
+#endif
+#ifndef PR_R
+#define PR_R 0  // further steps per repricing, each followed by a pass
+#endif
+#ifndef PR_ETA
+#define PR_ETA 0.2  // step size and momentum in the repricings
+#endif
+#ifndef PR_MU
+#define PR_MU 0.6
+#endif
+#ifndef PR_F
+#define PR_F 0.6  // share of the beam's time for repricing, at most
+#endif
+#ifndef PR_K
+#define PR_K 8  // children per state
+#endif
+#define AVX __attribute__((target("avx2,fma")))
+// out[i] = rows[i] · z; m is a multiple of 8.
+AVX void gemv(const float *const *rows, int nr, const float *z, int m, float *out) {
+    int i = 0;
+    for (; i + 8 <= nr; i += 8) {
+        const float *const *r = rows + i;
+        __m256 a0 = _mm256_setzero_ps(), a1 = a0, a2 = a0, a3 = a0, a4 = a0, a5 = a0, a6 = a0, a7 = a0;
+        for (int j = 0; j < m; j += 8) {
+            const __m256 x = _mm256_loadu_ps(z + j);
+            a0 = _mm256_fmadd_ps(x, _mm256_loadu_ps(r[0] + j), a0), a1 = _mm256_fmadd_ps(x, _mm256_loadu_ps(r[1] + j), a1);
+            a2 = _mm256_fmadd_ps(x, _mm256_loadu_ps(r[2] + j), a2), a3 = _mm256_fmadd_ps(x, _mm256_loadu_ps(r[3] + j), a3);
+            a4 = _mm256_fmadd_ps(x, _mm256_loadu_ps(r[4] + j), a4), a5 = _mm256_fmadd_ps(x, _mm256_loadu_ps(r[5] + j), a5);
+            a6 = _mm256_fmadd_ps(x, _mm256_loadu_ps(r[6] + j), a6), a7 = _mm256_fmadd_ps(x, _mm256_loadu_ps(r[7] + j), a7);
+        }
+        a0 = _mm256_hadd_ps(_mm256_hadd_ps(a0, a1), _mm256_hadd_ps(a2, a3));
+        a4 = _mm256_hadd_ps(_mm256_hadd_ps(a4, a5), _mm256_hadd_ps(a6, a7));
+        _mm256_storeu_ps(out + i, _mm256_add_ps(_mm256_permute2f128_ps(a0, a4, 0x20), _mm256_permute2f128_ps(a0, a4, 0x31)));
+    }
+    for (; i < nr; ++i) {
+        __m256 a = _mm256_setzero_ps();
+        for (int j = 0; j < m; j += 8) a = _mm256_fmadd_ps(_mm256_loadu_ps(z + j), _mm256_loadu_ps(rows[i] + j), a);
+        float t[8];
+        _mm256_storeu_ps(t, a);
+        out[i] = t[0] + t[1] + t[2] + t[3] + t[4] + t[5] + t[6] + t[7];
+    }
+}
+
+// out = Σ y[i] · rows[i]
+AVX void gemvT(const float *const *rows, const float *y, int nr, int m, float *out) {
+    for (int j = 0; j < m; j += 8) _mm256_storeu_ps(out + j, _mm256_setzero_ps());
+    int i = 0;
+    for (; i + 8 <= nr; i += 8) {
+        const float *const *r = rows + i;
+        const __m256 y0 = _mm256_set1_ps(y[i]), y1 = _mm256_set1_ps(y[i + 1]), y2 = _mm256_set1_ps(y[i + 2]), y3 = _mm256_set1_ps(y[i + 3]);
+        const __m256 y4 = _mm256_set1_ps(y[i + 4]), y5 = _mm256_set1_ps(y[i + 5]), y6 = _mm256_set1_ps(y[i + 6]), y7 = _mm256_set1_ps(y[i + 7]);
+        for (int j = 0; j < m; j += 8) {
+            __m256 a = _mm256_fmadd_ps(y0, _mm256_loadu_ps(r[0] + j), _mm256_loadu_ps(out + j));
+            a = _mm256_fmadd_ps(y1, _mm256_loadu_ps(r[1] + j), a);
+            a = _mm256_fmadd_ps(y2, _mm256_loadu_ps(r[2] + j), a);
+            a = _mm256_fmadd_ps(y3, _mm256_loadu_ps(r[3] + j), a);
+            a = _mm256_fmadd_ps(y4, _mm256_loadu_ps(r[4] + j), a);
+            a = _mm256_fmadd_ps(y5, _mm256_loadu_ps(r[5] + j), a);
+            a = _mm256_fmadd_ps(y6, _mm256_loadu_ps(r[6] + j), a);
+            _mm256_storeu_ps(out + j, _mm256_fmadd_ps(y7, _mm256_loadu_ps(r[7] + j), a));
+        }
+    }
+    for (; i < nr; ++i) {
+        const __m256 x = _mm256_set1_ps(y[i]);
+        for (int j = 0; j < m; j += 8) _mm256_storeu_ps(out + j, _mm256_fmadd_ps(x, _mm256_loadu_ps(rows[i] + j), _mm256_loadu_ps(out + j)));
+    }
+}
+
+AVX float maxOf(const float *a, int m) {
+    __m256 x = _mm256_set1_ps(-1e30f);
+    for (int j = 0; j < m; j += 8) x = _mm256_max_ps(x, _mm256_loadu_ps(a + j));
+    float t[8];
+    _mm256_storeu_ps(t, x);
+    return *max_element(t, t + 8);
+}
+
+// a *= b / its maximum (b: null or a vector); returns the maximum.
+AVX float scaleMax(float *a, const float *b, int m) {
+    if (b)
+        for (int j = 0; j < m; j += 8) _mm256_storeu_ps(a + j, _mm256_mul_ps(_mm256_loadu_ps(a + j), _mm256_loadu_ps(b + j)));
+    const float x = maxOf(a, m);
+    if (!(x > 0)) return 0;
+    const __m256 s = _mm256_set1_ps(1 / x);
+    for (int j = 0; j < m; j += 8) _mm256_storeu_ps(a + j, _mm256_mul_ps(_mm256_loadu_ps(a + j), s));
+    return x;
+}
+
+// p = exp(w − max w), at least e^−69, with w = add + c0 − c1·T − c2·P where lo ≤ k ≤ hi; 0 elsewhere.
+AVX void nodeRow(const float *add, const float *c0, const float *c1, const float *c2, const int *lo, const int *hi, int k, float T, float P, int m, float *p) {
+    const __m256 none = _mm256_set1_ps(-1e30f);
+    {
+        const __m256 t = _mm256_set1_ps(T), q = _mm256_set1_ps(P);
+        const __m256i kk = _mm256_set1_epi32(k);
+        for (int j = 0; j < m; j += 8) {
+            __m256 w = _mm256_fnmadd_ps(_mm256_loadu_ps(c2 + j), q, _mm256_fnmadd_ps(_mm256_loadu_ps(c1 + j), t, _mm256_loadu_ps(c0 + j)));
+            w = _mm256_add_ps(w, _mm256_loadu_ps(add + j));
+            const __m256i bad = _mm256_or_si256(_mm256_cmpgt_epi32(_mm256_loadu_si256((const __m256i *)(lo + j)), kk),
+                _mm256_cmpgt_epi32(kk, _mm256_loadu_si256((const __m256i *)(hi + j))));
+            _mm256_storeu_ps(p + j, _mm256_blendv_ps(w, none, _mm256_castsi256_ps(bad)));
+        }
+    }
+    const __m256 mx = _mm256_set1_ps(maxOf(p, m));
+    for (int j = 0; j < m; j += 8) {
+        const __m256 w = _mm256_loadu_ps(p + j);
+        const __m256 x = _mm256_max_ps(_mm256_sub_ps(w, mx), _mm256_set1_ps(-69.f));
+        const __m256 n = _mm256_round_ps(_mm256_mul_ps(x, _mm256_set1_ps(1.44269504f)), 8);
+        const __m256 r = _mm256_fnmadd_ps(n, _mm256_set1_ps(0.69314718f), x);
+        __m256 y = _mm256_fmadd_ps(r, _mm256_set1_ps(0.0416667f), _mm256_set1_ps(0.1666667f));
+        y = _mm256_fmadd_ps(y, r, _mm256_set1_ps(0.5f));
+        y = _mm256_fmadd_ps(y, r, _mm256_set1_ps(1.f));
+        y = _mm256_fmadd_ps(y, r, _mm256_set1_ps(1.f));
+        const __m256i e = _mm256_slli_epi32(_mm256_add_epi32(_mm256_cvtps_epi32(n), _mm256_set1_epi32(127)), 23);
+        y = _mm256_mul_ps(y, _mm256_castsi256_ps(e));
+        _mm256_storeu_ps(p + j, _mm256_and_ps(y, _mm256_cmp_ps(w, _mm256_set1_ps(-1e29f), _CMP_GT_OQ)));
+    }
+}
+
+// x += f·b / Σ f·b
+AVX void addVisits(const float *f, const float *b, int m, float *x) {
+    const __m256 g = _mm256_set1_ps(1e15f);  // against underflow
+    __m256 a = _mm256_setzero_ps();
+    for (int j = 0; j < m; j += 8)
+        a = _mm256_fmadd_ps(_mm256_mul_ps(_mm256_loadu_ps(f + j), g), _mm256_mul_ps(_mm256_loadu_ps(b + j), g), a);
+    float t[8];
+    _mm256_storeu_ps(t, a);
+    const float s = t[0] + t[1] + t[2] + t[3] + t[4] + t[5] + t[6] + t[7];
+    const __m256 q = _mm256_set1_ps(1e15f / max(s, 1e-30f));
+    for (int j = 0; j < m; j += 8) {
+        const __m256 y = _mm256_mul_ps(_mm256_mul_ps(_mm256_loadu_ps(f + j), g), _mm256_mul_ps(_mm256_loadu_ps(b + j), q));
+        _mm256_storeu_ps(x + j, _mm256_add_ps(_mm256_loadu_ps(x + j), y));
+    }
+}
+
+struct Pricer {  // agents are EDF ranks
+    int k0 = 0, m = 0, ld = 0;  // start position; number of open agents, rounded up to 8
+    double t = 0, c = 0;        // temperature; unit of S per unit of token cost
+    vector<double> rc, rs, re;  // rc(u, v), rc(start, v), rc(v, end)
+    vector<int> lo, hi;         // position windows
+    vector<double> O, pin, pi, Ts, Ps;
+    vector<double> q, x, vis;   // share of states with last agent u; wanted visits (0: closed); visits
+    vector<int> id;             // open agents
+    vector<float> K, Ks, nu, b, f;  // exp(−rc/t), over id; node weights; backward, forward sums
+    double sec = 0, unit = 0;   // time in pass() and its work
+
+    void setT(double nt) {
+        t = nt, K.resize((size_t)N * N);
+        for (size_t i = 0; i < K.size(); ++i) K[i] = rc[i] > 1e8 ? 0.f : max(1e-30f, expf((float)(-max(0.0, rc[i]) / t)));
+    }
+
+    void open(int k) {  // from q, x
+        k0 = k, id.clear();
+        for (int v = 0; v < N; ++v)
+            if (x[v] > 0 || q[v] > 0) id.push_back(v);
+        m = (int)id.size(), ld = (m + 7) & ~7;
+        Ks.assign((size_t)m * ld, 0);
+        for (int i = 0; i < m; ++i)
+            for (int j = 0; j < m; ++j) Ks[(size_t)i * ld + j] = K[(size_t)id[i] * N + id[j]];
+    }
+
+    bool pass() {
+        const double t0 = elapsed();
+        const size_t sz = (size_t)(N + 1) * ld;
+        nu.resize(sz), b.assign(sz, 0), f.assign(sz, 0);
+        vector<float> c0(ld), c1(ld), c2(ld), none(ld), as(ld), ae(ld), z(ld), out(ld + 8);
+        vector<int> l(ld, 1 << 20), h(ld, -1), act, ca(N + 1, 0), cb(N + 1, 0);
+        vector<const float *> rows;
+        for (int i = 0; i < m; ++i) {
+            const int v = id[i];
+            if (x[v] > 0) l[i] = lo[v], h[i] = hi[v];
+            c0[i] = (float)((pi[v] - c * pin[v] * Ts[k0]) / t), c1[i] = (float)(c * pin[v] / t), c2[i] = (float)(c * O[v] / t);
+            as[i] = (float)(-rs[v] / t), ae[i] = (float)(-re[v] / t);
+        }
+        for (int k = k0 + 1; k <= N; ++k)
+            nodeRow(k == 1 ? as.data() : k == N ? ae.data() : none.data(), c0.data(), c1.data(), c2.data(), l.data(), h.data(), k,
+                (float)(Ts[k - 1] - Ts[k0]), (float)Ps[k], ld, &nu[(size_t)k * ld]);
+        for (int i = 0; i < m; ++i) b[(size_t)N * ld + i] = 1;
+        // Agents allowed at k: within [ca[k], cb[k]), multiples of 8.
+        for (int k = k0 + 1; k <= N; ++k) {
+            int x = 0, y = m;
+            while (x < m && (l[x] > k || h[x] < k)) ++x;
+            while (y > x && (l[y - 1] > k || h[y - 1] < k)) --y;
+            ca[k] = x & ~7, cb[k] = (y + 7) & ~7;
+        }
+        auto allowed = [&](int k, int c) {  // rows of the agents allowed at k, from column c on
+            act.clear(), rows.clear();
+            for (int i = 0; i < m; ++i)
+                if (k == k0 ? q[id[i]] > 0 : l[i] <= k && k <= h[i]) act.push_back(i), rows.push_back(&Ks[(size_t)i * ld + c]);
+        };
+        for (int k = N - 1; k >= max(1, k0); --k) {
+            float *bk = &b[(size_t)k * ld];
+            copy(bk + ld, bk + 2 * ld, z.begin());
+            if (!(scaleMax(z.data(), &nu[(size_t)(k + 1) * ld], ld) > 0)) return false;
+            const int c = ca[k + 1];
+            allowed(k, c);
+            gemv(rows.data(), (int)rows.size(), &z[c], cb[k + 1] - c, out.data());
+            for (size_t i = 0; i < act.size(); ++i) bk[act[i]] = out[i];
+            if (!(scaleMax(bk, nullptr, ld) > 0)) return false;
+        }
+        vector<float> xs(ld);
+        if (k0)
+            for (int i = 0; i < m; ++i) f[(size_t)k0 * ld + i] = (float)q[id[i]] / max(b[(size_t)k0 * ld + i], 1e-30f);
+        if (k0 && !(scaleMax(&f[(size_t)k0 * ld], nullptr, ld) > 0)) return false;
+        for (int k = k0 + 1; k <= N; ++k) {
+            float *fk = &f[(size_t)k * ld];
+            if (k == 1) copy(&nu[ld], &nu[2 * ld], fk);
+            else {
+                const int c = ca[k];
+                allowed(k - 1, c);
+                for (size_t i = 0; i < act.size(); ++i) out[i] = fk[act[i] - ld];
+                gemvT(rows.data(), out.data(), (int)rows.size(), cb[k] - c, fk + c);
+            }
+            if (!(scaleMax(fk, k == 1 ? nullptr : &nu[(size_t)k * ld], ld) > 0)) return false;
+            addVisits(fk, &b[(size_t)k * ld], ld, xs.data());
+        }
+        for (int i = 0; i < m; ++i) vis[id[i]] = xs[i];
+        sec += elapsed() - t0, unit += (double)(N - k0) * m * ld;
+        return true;
+    }
+
+    double step(vector<double> &d, double eta, double mu) {  // one update of pi (with momentum d); returns Σ |vis − x|
+        double e = 0;
+        for (int v = 0; v < N; ++v)
+            if (x[v] > 0) {
+                e += fabs(vis[v] - x[v]);
+                d[v] = mu * d[v] - eta * t * max(-30.0, min(30.0, log(max(vis[v], 1e-30) / x[v])));
+                pi[v] += d[v];
+            }
+        return e;
+    }
+};
+
+// A beam guided by position prices; G: gain around which the score is linearised; tEnd: deadline.
+vector<int> priced(double G, double w, double tEnd) {
+    [[maybe_unused]] const double t00 = elapsed();
+    buildAssign(G);
+    const int n = N + 1, NW = (N + 63) >> 6;
+    Pricer P;
+    vector<int> so(N), eo(N), er(N), le(N), te(N);
+    iota(so.begin(), so.end(), 0), iota(eo.begin(), eo.end(), 0);
+    sort(eo.begin(), eo.end(), edfBefore);
+    for (int i = 0; i < N; ++i) er[eo[i]] = i, le[i] = tl[eo[i]], te[i] = tr[eo[i]];
+    sort(so.begin(), so.end(), [&](int a, int b) { ll x = O[eo[a]] * pin[eo[b]], y = O[eo[b]] * pin[eo[a]]; return x != y ? x < y : a < b; });
+    P.lo = le, P.hi = te, P.rc.resize((size_t)N * N), P.rs.resize(N), P.re.resize(N), P.O.resize(N), P.pin.resize(N);
+    P.pi.assign(N, 0), P.Ts.assign(N + 1, 0), P.Ps.assign(N + 1, 0), P.q.assign(N, 0), P.x.assign(N, 1), P.vis.assign(N, 0);
+    P.c = 1 / (asgF * (double)B);
+    for (int i = 0; i < N; ++i) {
+        const int u = eo[i];
+        P.rs[i] = max(0.0, asg.A[(size_t)N * n + u]), P.re[i] = max(0.0, asg.A[(size_t)u * n + N]), P.O[i] = (double)O[u], P.pin[i] = (double)pin[u];
+        for (int j = 0; j < N; ++j) P.rc[(size_t)i * N + j] = max(0.0, asg.A[(size_t)u * n + eo[j]]);
+    }
+    auto reference = [&](int k) {  // Ts, Ps from position k on: the agents by share x, in Smith order
+        double a = 0;
+        vector<double> xo(N + 2, 0), yo(N + 2, 0);
+        for (int v = 0; v < N; ++v) a += P.O[v] * (1 - P.x[v]);
+        double pos = k;
+        for (int v : so)
+            for (double r = P.x[v]; r > 1e-9;) {
+                const int j = min(N, (int)floor(pos + 1e-9) + 1);
+                const double y = j == N ? r : min(r, max(1e-9, j - pos));
+                xo[j] += y * P.O[v], yo[j] += y * P.pin[v], pos += y, r -= y;
+            }
+        P.Ts[k] = a, P.Ps[N] = 0;
+        for (int j = k + 1; j <= N; ++j) P.Ts[j] = P.Ts[j - 1] + xo[j];
+        for (int j = N; j > k; --j) P.Ps[j - 1] = P.Ps[j] + yo[j];
+    };
+    reference(0);
+    for (int v = 0; v < N; ++v) {  // initial prices: the least node costs
+        double x = 1e300;
+        for (int k = le[v]; k <= te[v]; ++k) x = min(x, P.c * (P.pin[v] * P.Ts[k - 1] + P.O[v] * P.Ps[k]));
+        P.pi[v] = x;
+    }
+    vector<double> d(N, 0);
+    [[maybe_unused]] double err = 0;
+    int its = PR_ITS;
+    for (int it = 0;; ++it) {  // cooling in 8 stages over the first 60%
+        const double t = PR_T * 1000 * pow(PR_T0, 1 - min(1.0, floor(8 * it / (0.6 * its)) / 8));
+        if (t != P.t) P.setT(t), P.open(0);
+        if (!P.pass()) return {};
+        if (it >= its) break;
+#ifndef FIXED_ITERS
+        if (!it) its = max(10, min(its, (int)(0.25 * (tEnd - elapsed()) / P.sec)));
+#endif
+        err = P.step(d, 0.1, 0.8);
+    }
+    // Direct predecessors of v: bitset words pm[po[v] .. po[v+1]); successors: sq[qo[v] .. qo[v+1]).
+    vector<int> po(N + 1), qo(N + 1), sq;
+    vector<pair<int, uint64_t>> pm;
+    vector<vector<int>> rel(N + 2);  // agents by tl
+    auto red = [](int u, int v) { return (anc[v] & desc_[u]).any(); };  // u → v follows from other arcs
+    for (int i = 0; i < N; ++i) {
+        const int v = eo[i];
+        uint64_t mk[8] = {};
+        for (int u : preds[v])
+            if (!red(u, v)) mk[er[u] >> 6] |= 1ULL << (er[u] & 63);
+        for (int a = 0; a < NW; ++a)
+            if (mk[a]) pm.push_back({a, mk[a]});
+        for (int s : succs[v])
+            if (!red(v, s)) sq.push_back(er[s]);
+        po[i + 1] = (int)pm.size(), qo[i + 1] = (int)sq.size(), rel[le[i]].push_back(i);
+    }
+    mt19937_64 zr(12345);
+    vector<uint64_t> zb(N), zl(N);
+    for (int v = 0; v < N; ++v) zb[v] = zr(), zl[v] = zr();
+    struct St {
+        uint64_t ue[8], av[8];  // unplaced; available at this level
+        unsigned char nu[8];    // unplaced per word
+        int last;
+        uint64_t h;
+        double g, pu;  // Σ rc + c·(token cost with all unplaced agents after the prefix) + Σ pi of the unplaced; Σ pin of the unplaced
+    };
+    struct Key {
+        double sc;
+        uint32_t t;  // parent << 9 | agent
+    };
+    struct Cd {
+        double q;  // lower bound on the score minus the parent's base
+        int v;
+    };
+    St s0{};
+    s0.last = N;
+    for (int i = 0; i < N; ++i) {
+        s0.ue[i >> 6] |= 1ULL << (i & 63), ++s0.nu[i >> 6], s0.g += P.pi[i], s0.pu += P.pin[i];
+        if (po[i] == po[i + 1] && le[i] == 1) s0.av[i >> 6] |= 1ULL << (i & 63);
+    }
+#ifdef FIXED_ITERS
+    const int W0 = (int)min({(double)PR_WMAX, 2.4e7 / N, max(1.0, w * 250000.0 / ((double)N * N))});
+#else
+    const int W0 = (int)min((double)PR_WMAX, 2.4e7 / N);
+    (void)w;
+#endif
+    vector<uint32_t> tree;
+    vector<size_t> lv(N + 2, 0);
+    tree.reserve((size_t)W0 * N);
+    int Wb = W0, HB_ = 4, stamp = 0, rp = PR_RP;
+    while ((1 << HB_) < 4 * W0) ++HB_;
+    vector<uint64_t> hk(1 << HB_);
+    vector<int> hs(1 << HB_, 0), kb, kc, ra(n), rk(n, 0);
+    vector<St> beam{s0}, nb;
+    vector<Key> ks, k2;
+    vector<Cd> act;
+    vector<double> node(N), co(N);
+    const double tb = elapsed();
+#ifndef FIXED_ITERS
+    if (tb > tEnd - 0.2) return {};
+#endif
+    [[maybe_unused]] auto priceTime = [&](int k, int r) {  // predicted time of the repricings after level k, every r levels
+        double s = 0;
+        for (int j = (k / r + 1) * r; j < N - 2; j += r) s += (PR_R + 1) * P.sec / P.unit * (N - j) * (double)(N - j + 30) * (N - j + 30);
+        return s;
+    };
+    [[maybe_unused]] double done = 0, rT = 0, rP = 0, lastP = 0, tl0 = tb, sec0 = P.sec;
+    [[maybe_unused]] int wmin = W0, redos = 0;
+    double use = 1;
+    for (int k = 1; k <= N; ++k) {
+#ifndef FIXED_ITERS
+        // Width: as in construct(), without the pricing time.
+        const double t = elapsed() - P.sec + sec0;
+        rT = 0.95 * rT + t - tl0, rP = 0.95 * rP + lastP, tl0 = t;
+        while (rp < N && priceTime(k, rp) > PR_F * (tEnd - elapsed())) ++rp;
+        const double left = tEnd - elapsed() - priceTime(k, rp);
+        if (done >= 8.0 * W0 || elapsed() - tb > 0.05 * (tEnd - tb)) Wb = (int)max(128.0, min((double)W0, left * rP / (rT * (N - k + 1))));
+        wmin = min(wmin, Wb);
+#endif
+        const int nP = (int)beam.size();
+        done += nP, lastP = nP;
+        uint64_t aa[8] = {};
+        double p0 = 1e300;  // least pu
+        for (const St &s : beam) {
+            for (int a = 0; a < NW; ++a) aa[a] |= s.av[a];
+            p0 = min(p0, s.pu);
+        }
+        p0 -= 1e-9;
+        const double cT = P.c * P.Ts[k];
+        for (int i = 0; i < P.m; ++i) {
+            const int v = P.id[i];
+            const double h = k < N ? -P.t * log(max(1e-37f, P.b[(size_t)k * P.ld + i])) : P.re[v];
+            co[v] = P.c * P.O[v], node[v] = h - P.pi[v] + cT * P.pin[v] + co[v] * (p0 - P.pin[v]) + (k == 1 ? P.rs[v] : 0);
+        }
+        act.clear(), lv[k] = tree.size();
+        // As in construct(): phase 0 expands a sample of the parents to set the cut on the children's scores.
+        const int step = k < N ? max(1, nP / 64) : 1;
+        double mg = 1.3, cut;
+        const int TOP = 24;
+    again:
+        cut = 1e300, ks.clear();
+        for (int ph = 0; ph < 2; ++ph) {
+            for (int pi = 0; pi < nP; pi += ph ? 1 : step) {
+                if (ph && pi % step == 0) continue;
+                const St &s = beam[pi];
+                int e = -1;  // EDF pick
+                for (int a = 0; a < NW && e < 0; ++a)
+                    if (s.av[a]) e = a * 64 + __builtin_ctzll(s.av[a]);
+                if (e < 0) continue;
+                const int L = s.last;
+                const double *rL = L < N ? &P.rc[(size_t)L * N] : nullptr;
+                const double base = s.g - cT * s.pu, lim = cut - base, dp = s.pu - p0;
+                auto add = [&](double q, int v) {
+                    const double sc = base + q + co[v] * dp;
+                    if (sc < cut) ks.push_back({sc, (uint32_t)pi << 9 | v});
+                };
+                add((rL ? rL[e] : 0) + node[e], e);
+                if (te[e] <= k) continue;
+                if (rk[L] != k) {  // the best candidates after L at this level
+                    rk[L] = k, ra[L] = (int)act.size();
+                    for (int a = 0; a < NW; ++a)
+                        for (uint64_t y = aa[a]; y; y &= y - 1) {
+                            const int v = a * 64 + __builtin_ctzll(y);
+                            act.push_back({(rL ? rL[v] : 0) + node[v], v});
+                        }
+                    auto lt = [](const Cd &a, const Cd &b) { return a.q != b.q ? a.q < b.q : a.v < b.v; };
+                    if ((int)act.size() > ra[L] + TOP) nth_element(act.begin() + ra[L], act.begin() + ra[L] + TOP, act.end(), lt), act.resize(ra[L] + TOP);
+                    sort(act.begin() + ra[L], act.end(), lt);
+                    act.push_back({1e300, -1});
+                }
+                int ts = -1;
+                const Cd *a = &act[ra[L]];
+                for (int c = 0; c < PR_K && a->v >= 0 && a->q < lim; ++a) {
+                    const int v = a->v;
+                    if (!(s.av[v >> 6] >> (v & 63) & 1)) continue;
+                    ++c;
+                    if (v == e) continue;
+                    // Feasible iff tr[v] ≤ T*, the first deadline b ≥ k with #{unplaced: tr ≤ b} = b − k + 1 (construct()).
+                    for (int y = 0, q = k; ts < 0; ++y) {
+                        if (y == NW) ts = N;
+                        else if (te[y * 64] >= q + s.nu[y]) q += s.nu[y];
+                        else
+                            for (uint64_t z = s.ue[y]; z; z &= z - 1, ++q) {
+                                const int b = te[y * 64 + __builtin_ctzll(z)];
+                                if (b == q || b == N) { ts = b; break; }
+                            }
+                    }
+                    if (te[v] <= ts) add(a->q, v);
+                }
+            }
+            const size_t q = (size_t)(Wb * use * mg * ((nP - 1) / step + 1) / nP);
+            if (!ph && step > 1 && q < ks.size()) {
+                nth_element(ks.begin(), ks.begin() + q, ks.end(), [](const Key &a, const Key &b) { return a.sc < b.sc; });
+                cut = nextafter(ks[q].sc, 1e300);
+                ks.erase(remove_if(ks.begin(), ks.end(), [&](const Key &x) { return x.sc >= cut; }), ks.end());
+            }
+        }
+        // Admit in (score, parent, agent) order.
+        const int nk = (int)ks.size(), NB = nk / 2 + 1;
+        double ka = 1e300, kz = -1e300;
+        for (const Key &x : ks) ka = min(ka, x.sc), kz = max(kz, x.sc);
+        const double kf = kz > ka ? (NB - 1) / (kz - ka) : 0;
+        kb.resize(nk), k2.resize(nk), kc.assign(NB + 1, 0);
+        for (int j = 0; j < nk; ++j) ++kc[(kb[j] = min(NB - 1, (int)((ks[j].sc - ka) * kf))) + 1];
+        for (int j = 1; j <= NB; ++j) kc[j] += kc[j - 1];
+        for (int j = 0; j < nk; ++j) k2[kc[kb[j]]++] = ks[j];
+        nb.clear(), ++stamp;
+        int i = 0;
+        for (int x = 0, bk = 0; i < nk && (int)nb.size() < Wb; ++i) {
+            if (i == x) {
+                while (x == i) x = kc[bk++];
+                if (x - i > 1)
+                    sort(k2.begin() + i, k2.begin() + x, [](const Key &a, const Key &b) { return a.sc != b.sc ? a.sc < b.sc : a.t < b.t; });
+            }
+            const St &p = beam[k2[i].t >> 9];
+            const int v = k2[i].t & 511;
+            const uint64_t key = (p.h ^ zb[v]) ^ zl[v];
+            size_t hi = (key * 0x9E3779B97F4A7C15ULL) >> (64 - HB_);
+            while (hs[hi] == stamp && hk[hi] != key) hi = (hi + 1) & ((1 << HB_) - 1);
+            if (hs[hi] == stamp) continue;  // duplicate (placed set, last)
+            hs[hi] = stamp, hk[hi] = key;
+            nb.push_back(p);
+            St &t = nb.back();
+            t.ue[v >> 6] &= ~(1ULL << (v & 63)), t.av[v >> 6] &= ~(1ULL << (v & 63)), --t.nu[v >> 6];
+            auto ready = [&](int s) {  // all predecessors placed: s becomes available
+                for (int j = po[s]; j < po[s + 1]; ++j)
+                    if (pm[j].second & t.ue[pm[j].first]) return;
+                t.av[s >> 6] |= 1ULL << (s & 63);
+            };
+            for (int j = qo[v]; j < qo[v + 1]; ++j)
+                if (le[sq[j]] <= k) ready(sq[j]);
+            for (int s : rel[k + 1]) ready(s);
+            t.pu -= P.pin[v], t.h ^= zb[v], t.last = v;
+            t.g += (p.last < N ? P.rc[(size_t)p.last * N + v] : P.rs[v]) + P.c * P.O[v] * t.pu - P.pi[v] + (k == N ? P.re[v] : 0);
+            tree.push_back((k2[i].t >> 9) << 9 | eo[v]);
+        }
+        if ((int)nb.size() < Wb && cut < 1e300) {  // the cut was too low: redo the level
+            ++redos, mg *= 2, tree.resize(lv[k]);
+            goto again;
+        }
+        if (nb.empty()) return {};
+        use = max((double)i / (double)nb.size(), use * 0.95);
+        swap(beam, nb);
+        if (k % rp || k >= N - 2) continue;
+        // New prices for the agents still unplaced, from (a sample of) the beam.
+        const int z = (int)beam.size(), st = max(1, z / 2048);
+        const vector<double> old = P.pi;
+        if (PR_D) P.step(d, PR_ETA, PR_MU);
+        fill(P.q.begin(), P.q.end(), 0), fill(P.x.begin(), P.x.end(), 0);
+        double ns = 0;
+        for (int j = 0; j < z; j += st, ++ns) {
+            ++P.q[beam[j].last];
+            for (int a = 0; a < NW; ++a)
+                for (uint64_t y = beam[j].ue[a]; y; y &= y - 1) ++P.x[a * 64 + __builtin_ctzll(y)];
+        }
+        uint64_t un[8] = {};
+        for (const St &s : beam)
+            for (int a = 0; a < NW; ++a) un[a] |= s.ue[a];
+        for (int v = 0; v < N; ++v) P.q[v] /= ns, P.x[v] = un[v >> 6] >> (v & 63) & 1 ? max(P.x[v], 0.5) / ns : 0;
+        for (const St &s : beam) P.q[s.last] = max(P.q[s.last], 0.1 / ns);
+        reference(k);
+        P.open(k);
+        for (int r = 0;; ++r) {
+            if (!P.pass()) return {};
+            if (r == PR_R) break;
+            P.step(d, PR_ETA, PR_MU);
+        }
+        double tab[64][256];  // Σ of the changes of pi by byte of ue
+        for (int a = 0; a < NW * 8; ++a) {
+            tab[a][0] = 0;
+            for (int y = 1; y < 256; ++y) {
+                const int v = a * 8 + __builtin_ctz(y);
+                tab[a][y] = tab[a][y & (y - 1)] + (v < N ? P.pi[v] - old[v] : 0);
+            }
+        }
+        for (St &s : beam)
+            for (int a = 0; a < NW * 8; ++a) s.g += tab[a][s.ue[a >> 3] >> (a & 7) * 8 & 255];
+    }
+    ld bestP = -1;
+    vector<int> perm(N), best;
+    for (int i = 0; i < (int)beam.size(); ++i) {
+        for (int j = N, q = i; j >= 1; --j) {
+            const uint32_t t = tree[lv[j] + q];
+            perm[j - 1] = t & 511, q = t >> 9;
+        }
+        const Eval e = fullEval(perm);
+        if (e.valid && e.points > bestP) bestP = e.points, best = perm;
+#ifdef LOCAL
+        double g = asg.A[(size_t)N * n + perm[0]] + asg.A[(size_t)perm[N - 1] * n + N];
+        for (int j = 0; j + 1 < N; ++j) g += asg.A[(size_t)perm[j] * n + perm[j + 1]];
+        ll cc = 0, ctx = 0;
+        for (int a : perm) cc += ctx * pin[a], ctx += O[a];
+        g += P.c * (double)cc;
+        if (fabs(g - beam[i].g) > 1e-6 * (1 + fabs(g)) + 1) cerr << "PRICED STATE MISMATCH " << g << " vs " << beam[i].g << "\n";
+#endif
+    }
+#ifdef LOCAL
+    cerr << fixed << setprecision(6) << "priced: W " << W0 << " min " << wmin << " mean " << tree.size() / N << " best pts " << bestP << " states " << beam.size() << " redo " << redos << " T " << P.t / 1000
+        << " err " << err / N << " rp " << rp << " pricing " << sec0 << " + " << P.sec - sec0 << " beam=" << elapsed() - t00 << " t=" << elapsed() << "\n";
+#endif
+    return best;
+}
+#endif
 #endif
 
 struct Anneal {  // settings of one SA run
@@ -2090,6 +2675,15 @@ int main(int argc, char **argv) {
         };
         build(TTW ? TTW_W : CONS_W, elapsed() + (TTW ? 0.25 : CONS_T));
         if (TTW && consOrd.empty()) build(CONS_W, elapsed() + CONS_T);  // the narrow beam died
+#ifdef LOCAL
+#ifdef PR_ONLY  // screening: the priced beam alone
+        {
+            const Eval e = fullEval(consOrd.empty() ? init : consOrd), e2 = fullEval(priced((double)e.Gm / 1000.0, PR_W, 1e9));
+            printf("%.6f %.3f\n", e2.valid ? (double)e2.points : 0.0, elapsed());
+            return 0;
+        }
+#endif
+#endif
         if (TTW && eInit.valid && !consOrd.empty()) {
             const Eval eC = take(polished(consOrd, elapsed() + POLISH_RES), "narrow beam");
             Anneal sh;
@@ -2107,8 +2701,19 @@ int main(int argc, char **argv) {
 #endif
             if (lead > TTW_HI) {
                 bs.wmax = max(bs.wmax, 65536.0);
-                build(TTW_WMAX, TIME_LIMIT - TTW_L);
-                full.tm = TTW_TM, full.restarts = false, init = consOrd;
+                bool ok = false;
+#if PRICE
+                if (__builtin_cpu_supports("avx2") && __builtin_cpu_supports("fma")) {
+                    const Assign a = asg;
+                    const double g = asgF;
+                    vector<int> p = priced((double)eOut.Gm / 1000.0, PR_W, TIME_LIMIT - TTW_L);
+                    const Eval e = fullEval(p);
+                    if (e.valid && e.points > fullEval(consOrd).points) consOrd = p, ok = true;
+                    asg = a, asgF = g;  // for construct()
+                }
+#endif
+                if (!ok) build(TTW_WMAX, TIME_LIMIT - TTW_L);
+                full.tm = TTW_TM, full.restarts = false, init = fullEval(consOrd).points > eOut.points ? consOrd : out;
 #ifdef FIXED_ITERS
                 full.iters = (ll)(FIXED_ITERS * TTW_L / 4.0) / 256 * 256;
 #endif

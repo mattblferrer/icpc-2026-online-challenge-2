@@ -13,6 +13,8 @@ Steps, one output line per remaining input line (so compiler line numbers stay r
      #else/#endif is left untouched (they guard the -D tuning macros, which must still work).
   3. Strip leading/trailing whitespace of each line and drop empty lines. Lines ending in `\\`
      keep their newline. Preprocessor directives stay on their own lines.
+  4. Remove the spaces inside a line that separate no tokens (next to punctuation; IM-60). Directives
+     and literals stay as they are. The compiled code is identical (compare the g++ -S outputs).
 Output is UTF-8 with LF newlines. Non-ASCII characters left after stripping are reported.
 Prints input/output characters and bytes. Exit 1 if the output has >= 64,000 characters or still
 contains the identifier LOCAL; exit 2 on an unsupported construct (#elif on a LOCAL test, unbalanced #endif).
@@ -157,6 +159,46 @@ def strip_ws(lines):
     return out
 
 
+OPS = set("+-*/%&|^<>=!:.~?#")
+
+
+def squeeze(lines):
+    """Remove spaces that separate no tokens. Kept: between two word characters, before a literal after a
+    word, around '.' next to a word, and between two operator characters."""
+    out = []
+    directive = False  # a directive, or its continuation lines
+    for ln in lines:
+        directive = directive or ln.startswith("#")
+        if directive:
+            directive = ln.endswith("\\")
+            out.append(ln)
+            continue
+        res, i, n = [], 0, len(ln)
+        word = lambda c: c.isalnum() or c == "_"
+        while i < n:
+            c = ln[i]
+            if c == '"' or (c == "'" and not re.search(r"(?<![\w.])\d[\w.']*$", ln[:i])):
+                j = i + 1
+                while j < n and ln[j] != c:
+                    j += 2 if ln[j] == "\\" else 1
+                res.append(ln[i:j + 1])
+                i = j + 1
+                continue
+            if c in " \t":
+                j = i
+                while j < n and ln[j] in " \t":
+                    j += 1
+                p, q = ln[i - 1], ln[j] if j < n else ""
+                if (word(p) and (word(q) or q in "\"'.")) or (p == "." and word(q)) or (p in OPS and q in OPS):
+                    res.append(" ")
+                i = j
+                continue
+            res.append(c)
+            i += 1
+        out.append("".join(res))
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("src", nargs="?", default="main.cpp")
@@ -166,7 +208,7 @@ def main():
         raw = f.read()
     text = raw.decode("utf-8")
     lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
-    res = strip_ws(resolve_local(strip_comments(lines)))
+    res = squeeze(strip_ws(resolve_local(strip_comments(lines))))
     out = "\n".join(res) + "\n"
     od = os.path.dirname(os.path.abspath(a.out))
     os.makedirs(od, exist_ok=True)

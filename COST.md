@@ -50,6 +50,7 @@ Milestone numbers match PLAN.md §7.
 | 12e(c) step 4 | Beam speed pass (`solver-dev`), then width A/B, new default, CF result of M12e(c), planning milestone 13, docs (IM-56, E-108 to E-111) | Opus / high (`solver-dev`), Sonnet / medium for the A/B | Opus 5.5 / high (`solver-dev`, ≈ 48 min, 48 tool uses, 205k tokens) + Opus 5.5 (main) | 120 in, 115.1k out, 9.02M cache read, 461.4k cache write | **$6.63** | The main session ran the A/B itself. Measured with `cost.py since m12e-c4` before the last doc edits. |
 | 13a + 13b | Time to the winner (IM-57, F-44, E-113, E-114, E-118) and the race of beam settings, rejected (E-115 to E-117, IR-20): offline data, code, A/Bs, checks, docs | Opus / high | Opus 5.5 (main session, no agents) | 132 in, 79.9k out, 13.34M cache read, 510.6k cache write | **$8.35** | Matches the estimate. Measured with `cost.py since m13ab` before the last doc edits. |
 | 13g | Quick checks after the beam (IM-58, E-120 to E-122) and `tools/iab.py`: screens, A/Bs, checks, docs | Opus / medium | Opus 5.5 (main session, no agents) | 68 in, 24.0k out, 3.73M cache read, 98.3k cache write | **$2.01** | From scripts/cost.py. |
+| 13h | Position-priced beam (IM-60, IM-61, E-124 to E-129, IR-23, IR-24): oracle, lab prototypes, port to `main.cpp`, A/Bs, checks, docs | Opus / xhigh | Opus 5.5 (main session, no agents) | 196 in, 221.7k out, 20.71M cache read, 553.8k cache write | **$13.01** | Matches the estimate. Measured with `cost.py since 13h` before the doc edits. |
 
 ## Other tasks
 

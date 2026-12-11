@@ -77,7 +77,10 @@ def run_one(exe, inst, tmpdir):
                 p = subprocess.Popen([exe], stdin=fi, stdout=fo, stderr=subprocess.DEVNULL)
                 if cpu is not None:
                     import psutil
-                    psutil.Process(p.pid).cpu_affinity([cpu])
+                    try:
+                        psutil.Process(p.pid).cpu_affinity([cpu])
+                    except psutil.NoSuchProcess:
+                        pass  # already done (N = 1)
                 p.wait(timeout=TIMEOUT)
         except subprocess.TimeoutExpired:
             p.kill()
