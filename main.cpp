@@ -1244,10 +1244,10 @@ vector<int> polishOrder(const vector<int> &start, double deadline) {
 #define CONS 1
 #endif
 #ifndef CONS_W
-#define CONS_W 2048  // width at N = 500, ×(500/N)², ≤ CONS_WMAX (M11e: 64, 256)
+#define CONS_W 4096  // width at N = 500, ×(500/N)², ≤ CONS_WMAX (M11e: 64, 256; M12e: 2048, 8192)
 #endif
 #ifndef CONS_WMAX
-#define CONS_WMAX 8192
+#define CONS_WMAX 16384
 #endif
 #ifndef CONS_T
 #define CONS_T 0.6  // s: construction budget, sets the width (not under FIXED_ITERS)
@@ -1342,61 +1342,74 @@ vector<int> construct() {
     }
     auto rc = [&](int x, int y) { return A[(size_t)x * n + y]; };
     const double fG = 1.0 / (1000.0 * (Q + G));
+    ll constC = 0;
+    for (int v = 0; v < N; ++v) constC += L0 * pin[v] + pout[v] * O[v];
+    // Ranks: so = Smith order, eo = EDF order (by tr first). From here on an agent is its EDF rank (node N: N).
+    vector<int> so(N), sr(N), eo(N), er(n), le(N), te(N);  // le, te: tl, tr by rank
+    iota(so.begin(), so.end(), 0), iota(eo.begin(), eo.end(), 0);
+    sort(so.begin(), so.end(), [](int a, int b) { ll x = O[a] * pin[b], y = O[b] * pin[a]; return x != y ? x < y : a < b; });
+    sort(eo.begin(), eo.end(), edfBefore);
+    for (int i = 0; i < N; ++i) er[eo[i]] = i, le[i] = tl[eo[i]], te[i] = tr[eo[i]];
+    er[N] = N;
+    vector<double> cv(N, 0);  // the most that placing v can take off the orphan bound (in the score)
 #if CONS_OP
     // Orphans (12e(c)): a column y whose AP predecessor sp[y] has used its out-arc elsewhere needs a non-AP
-    // in-arc, ≥ pIn[y]; a row x whose AP successor su[x] is placed needs a non-AP out-arc, ≥ pOut[x]. Node N:
+    // in-arc, ≥ pIn[y]; a row x whose AP successor se[x] is placed needs a non-AP out-arc, ≥ pOut[x]. Node N:
     // row = start (used from k = 2), column = end (unplaced until k = N). Both sums bound the future regret.
-    vector<int> sp(n);
-    for (int x = 0; x < n; ++x) sp[su[x]] = x;
+    vector<int> sp(n), se(n);
     vector<double> pIn(n, 0), pOut(n, 0);
     for (int y = 0; y < n; ++y) {
         double a = 1e18, b = 1e18;
         for (int x = 0; x < n; ++x) {
-            if (x != sp[y] && al[(size_t)x * n + y]) a = min(a, rc(x, y));
+            if (y != su[x] && al[(size_t)x * n + y]) a = min(a, rc(x, y));
             if (x != su[y] && al[(size_t)y * n + x]) b = min(b, rc(y, x));
         }
-        pIn[y] = a < 1e17 ? max(0.0, a) : 0, pOut[y] = b < 1e17 ? max(0.0, b) : 0;
+        pIn[er[y]] = a < 1e17 ? max(0.0, a) : 0, pOut[er[y]] = b < 1e17 ? max(0.0, b) : 0;
+        se[er[y]] = er[su[y]], sp[er[su[y]]] = er[y];
     }
+    for (int v = 0; v < N; ++v) cv[v] = CONS_OP * 0.01 * (CONS_OPM == 2 ? 0 : CONS_OPM == 3 ? 0.5 : 1) * pIn[v];
 #endif
-    ll constC = 0, pu0 = 0, acc = 0;
-    for (int v = 0; v < N; ++v) constC += L0 * pin[v] + pout[v] * O[v], pu0 += pin[v];
-    // Ranks: so = Smith order, eo = EDF order (by tr first). State sets are bitsets over ranks.
-    vector<int> so(N), eo(N), sr(N), er(N);
-    iota(so.begin(), so.end(), 0), iota(eo.begin(), eo.end(), 0);
-    sort(so.begin(), so.end(), [](int a, int b) { ll x = O[a] * pin[b], y = O[b] * pin[a]; return x != y ? x < y : a < b; });
-    sort(eo.begin(), eo.end(), edfBefore);
-    for (int i = 0; i < N; ++i) sr[so[i]] = er[eo[i]] = i;
-    const int NW = (N + 63) >> 6, TR = min(N, 128);  // TR: sorted prefix kept per rc row
-    vector<int> po(N + 1);  // direct predecessors of v: EDF-rank bitset words pm[po[v] .. po[v+1])
+    const double cvm = *max_element(cv.begin(), cv.end());
+    ll acc = 0;
+    const int NW = (N + 63) >> 6;
+    // Direct predecessors of v: bitset words pm[po[v] .. po[v+1]); successors: sq[qo[v] .. qo[v+1]).
+    vector<int> po(N + 1), qo(N + 1), sq, os(N), ps(N);  // os, ps: O, pin by Smith rank
     vector<pair<int, uint64_t>> pm;
-    vector<ll> Os(N), Ps(N);  // O, pin by Smith rank
-    for (int v = 0; v < N; ++v) {
+    vector<ll> oe(N), pe(N), dl(N);  // O, pin by rank; dl: see the level loop
+    vector<vector<int>> rel(N + 2);  // agents by tl
+    auto red = [](int u, int v) { return (anc[v] & desc_[u]).any(); };  // u → v follows from other arcs
+    for (int i = 0; i < N; ++i) {
+        const int v = eo[i];
         uint64_t m[8] = {};
-        for (int u : preds[v]) m[er[u] >> 6] |= 1ULL << (er[u] & 63);
+        for (int u : preds[v])
+            if (!red(u, v)) m[er[u] >> 6] |= 1ULL << (er[u] & 63);
         for (int w = 0; w < NW; ++w)
             if (m[w]) pm.push_back({w, m[w]});
-        po[v + 1] = (int)pm.size(), Os[sr[v]] = O[v], Ps[sr[v]] = pin[v];
+        for (int s : succs[v])
+            if (!red(v, s)) sq.push_back(er[s]);
+        po[i + 1] = (int)pm.size(), qo[i + 1] = (int)sq.size(), oe[i] = O[v], pe[i] = pin[v], rel[le[i]].push_back(i);
     }
+    for (int i = 0; i < N; ++i) os[i] = (int)O[so[i]], ps[i] = (int)pin[so[i]], so[i] = er[so[i]], sr[so[i]] = i;
     mt19937_64 zr(12345);
     vector<uint64_t> zb(N), zl(N);
-    for (int i = 0; i < N; ++i) zb[i] = zr(), zl[i] = zr();
+    for (int v = 0; v < N; ++v) zb[er[v]] = zr(), zl[er[v]] = zr();
     struct St {
         uint64_t ue[8], us[8];  // unplaced: EDF rank, Smith rank
-        ll cO[8], cP[8];        // ΣO, Σpin of the unplaced per 64-block of Smith ranks
+        uint64_t av[8];         // available at this level: unplaced, released, predecessors placed
+        int bO[8], bP[8];       // ΣO, Σpin of the unplaced per word of us
+        unsigned char nu[8];    // unplaced per word of ue
         int last, nd;           // nd: node of the perm tree
-        double reg, sc;
-        ll cp, so, pu, sm;  // prefix cost − constC, ΣO placed, Σpin unplaced, Smith cost of the unplaced
+        double reg;
+        ll lb;  // cost of the prefix + Smith order of the unplaced
         uint64_t h;
 #if CONS_OP
         double oi, oo;  // Σ pIn over in-orphans, Σ pOut over out-orphans
 #endif
     };
     struct Ch {
-        double sc, reg;
-        int par, v;
-        ll cp, sm;
-        uint64_t key;
-        bool edf;
+        double reg;
+        ll lb;
+        int v;
 #if CONS_OP
         double oi, oo;
 #endif
@@ -1405,32 +1418,42 @@ vector<int> construct() {
         double sc;
         uint32_t t, i;  // t = parent << 9 | agent (tie-break)
     };
-    vector<Key> ks;
+    struct Ent {
+        double r;  // rc(L, v)
+        int v, id;
+    };
+    struct Act {
+        Ent x;
+        double q, z;  // q: lower bound on the score increase by L → v; z: least q from here to the row's end
+    };
+    vector<Key> ks, k2;
+    vector<int> kb, kc;
     St s0{};
-    s0.last = N, s0.nd = -1, s0.pu = pu0;
+    s0.last = N, s0.nd = -1, s0.lb = constC;
     for (int i = 0; i < N; ++i) {
-        s0.ue[i >> 6] |= 1ULL << (i & 63), s0.us[i >> 6] |= 1ULL << (i & 63);
-        s0.cO[i >> 6] += O[so[i]], s0.cP[i >> 6] += pin[so[i]];
+        const uint64_t b = 1ULL << (i & 63);
+        s0.ue[i >> 6] |= b, s0.us[i >> 6] |= b, s0.bO[i >> 6] += os[i], s0.bP[i >> 6] += ps[i], ++s0.nu[i >> 6];
+        if (po[i] == po[i + 1] && le[i] == 1) s0.av[i >> 6] |= b;
     }
-    for (int v : so) s0.sm += acc * pin[v], acc += O[v];
+    for (int v : so) s0.lb += acc * pe[v], acc += oe[v];
     {
         vector<int> rem(N);
         for (int v = 0; v < N; ++v) rem[v] = (int)preds[v].size();
         if (!edfComplete(1, vector<char>(N, 0), rem, nullptr)) return {};
     }
-    vector<int> cand, ts, ix(N), rowT((size_t)n * TR), nv, np;  // nv/np: perm tree (agent, parent node)
-    for (int L = 0; L <= N; ++L) {  // rowT: the TR agents with smallest rc(L, ·), sorted
-        auto lt = [&](int a, int b) { double ra = rc(L, a), rb = rc(L, b); return ra != rb ? ra < rb : a < b; };
-        iota(ix.begin(), ix.end(), 0), nth_element(ix.begin(), ix.begin() + TR - 1, ix.end(), lt);
-        sort(ix.begin(), ix.begin() + TR, lt), copy(ix.begin(), ix.begin() + TR, rowT.begin() + (size_t)L * TR);
-    }
+    vector<int> nv, np;          // perm tree (agent, parent node)
+    vector<vector<Ent>> row(n);  // row[L]: unplaced agents by rc(L, ·), built at first use
+    vector<Act> act;             // at [ra[L], rb[L]), if rk[L] = k: row[L] up to rx[L], available in some state
+    vector<int> ra(n), rb(n), rx(n), rk(n, 0);
     const int W0 = min(CONS_WMAX, max(1, (int)(CONS_W * 250000.0 / ((double)N * N))));
     int Wb = W0;
     vector<St> beam{s0}, nb;
     vector<Ch> ch;
     const double tb = elapsed();
     double done = 0;  // parents expanded so far
-    [[maybe_unused]] int wmin = W0;
+    double use = 1;   // keys read per state admitted (decaying max)
+    const double kB = CONS_KAPPA / (double)B * (1 - 1e-12);  // rounded down, for lower bounds
+    [[maybe_unused]] int wmin = W0, redos = 0;
     int HBITS = 4;
     while ((1 << HBITS) < 4 * W0) ++HBITS;
     vector<uint64_t> hk(1 << HBITS);
@@ -1454,139 +1477,213 @@ vector<int> construct() {
         wmin = min(wmin, Wb);
 #endif
 #endif
-        done += beam.size();
-        ch.clear(), ks.clear();
-        for (int pi = 0; pi < (int)beam.size(); ++pi) {
-            const St &s = beam[pi];
-            auto av = [&](int v) {  // available: unplaced, released, predecessors placed
-                if (!(s.ue[er[v] >> 6] >> (er[v] & 63) & 1) || tl[v] > k) return false;
-                for (int j = po[v]; j < po[v + 1]; ++j)
-                    if (pm[j].second & s.ue[pm[j].first]) return false;
-                return true;
-            };
-            // A feasible state (all are, see ts) has no dead or doubly forced agent: e = EDF pick.
-            int e = -1;
-            for (int w = 0; w < NW && e < 0; ++w)
-                for (uint64_t x = s.ue[w]; x; x &= x - 1) {
-                    int a = eo[w * 64 + __builtin_ctzll(x)];
-                    if (av(a)) { e = a; break; }
-                }
-            if (e < 0) continue;
-            cand.assign(1, e);
-            if (tr[e] > k) {
-                cand.clear();
+        const int nP = (int)beam.size();
+        done += nP;
+        uint64_t un[8] = {}, aa[8] = {}, is[8];  // over the beam: ∪ ue, ∪ av, ∩ us
+        fill(is, is + 8, ~0ULL);
+        for (const St &s : beam)
+            for (int w = 0; w < 8; ++w) un[w] |= s.ue[w], aa[w] |= s.av[w], is[w] &= s.us[w];
+        int iO[8], iP[8], nU = 0;  // ΣO, Σpin of `is` before word w; |un|
+        for (int w = 0; w < NW; ++w) nU += __builtin_popcountll(un[w]);
+        // Placing v raises lb by Σ O[v]·pin[a] − pin[v]·O[a] ≥ 0 over the unplaced a before v in Smith order.
+        for (int i = 0, aO = 0, aP = 0; i < N; ++i) {  // dl[v]: the part from `is`, common to all states
+            if (!(i & 63)) iO[i >> 6] = aO, iP[i >> 6] = aP;
+            dl[so[i]] = (ll)os[i] * aP - (ll)ps[i] * aO;
+            if (is[i >> 6] >> (i & 63) & 1) aO += os[i], aP += ps[i];
+        }
+        act.clear();
+        const size_t tree = nv.size();
+        // Children scoring ≥ cut are dropped. Phase 0 expands every step-th parent and sets the cut from their
+        // children so that ≈ mg times the keys needed remain; phase 1 expands the rest.
+        const int step = k < N ? max(1, nP / 64) : 1;
+        double mg = 1.3, cut;
+    again:
+        cut = 1e300, ch.clear(), ks.clear();
+        for (int ph = 0; ph < 2; ++ph) {
+            for (int pi = 0; pi < nP; pi += ph ? 1 : step) {
+                if (ph && pi % step == 0) continue;
+                const St &s = beam[pi];
+                // A feasible state (all are, see ts) has no dead or doubly forced agent: e = EDF pick.
+                int e = -1;
+                for (int w = 0; w < NW && e < 0; ++w)
+                    if (s.av[w]) e = w * 64 + __builtin_ctzll(s.av[w]);
+                if (e < 0) continue;
                 const int L = s.last;
-                const bool row = N - k + 1 > 2 * CONS_K * N / TR;  // else few unplaced: scan them all
-                for (int i = 0; i < TR && (int)cand.size() < CONS_K && row; ++i)
-                    if (av(rowT[(size_t)L * TR + i])) cand.push_back(rowT[(size_t)L * TR + i]);
-                if ((int)cand.size() < CONS_K && (TR < N || !row)) {  // all available agents
-                    cand.clear();
-                    for (int w = 0; w < NW; ++w)
-                        for (uint64_t x = s.ue[w]; x; x &= x - 1)
-                            if (av(eo[w * 64 + __builtin_ctzll(x)])) cand.push_back(eo[w * 64 + __builtin_ctzll(x)]);
-                    const int kk = min((int)cand.size(), CONS_K);
-                    partial_sort(cand.begin(), cand.begin() + kk, cand.end(), [&](int a, int b) {
-                        double ra = rc(L, a), rb = rc(L, b);
-                        return ra != rb ? ra < rb : a < b;
-                        });
-                    cand.resize(kk);
-                }
-                if (find(cand.begin(), cand.end(), e) == cand.end()) cand.push_back(e);
-            }
-            for (int v : cand) {
-                const int r = sr[v], cw = r >> 6;
-                ll aO = 0, aP = 0;
-                for (int c = 0; c < cw; ++c) aO += s.cO[c], aP += s.cP[c];
-                for (uint64_t x = s.us[cw] & ((1ULL << (r & 63)) - 1); x; x &= x - 1)
-                    aO += Os[cw * 64 + __builtin_ctzll(x)], aP += Ps[cw * 64 + __builtin_ctzll(x)];
-                Ch c;
-                c.par = pi, c.v = v;
-                c.reg = s.reg + rc(s.last, v) + (k == N ? rc(v, N) : 0.0);
-                c.cp = s.cp + s.so * pin[v];
-                c.sm = s.sm - pin[v] * aO - O[v] * (s.pu - aP - pin[v]);
-                const ll lb = constC + c.cp + (s.so + O[v]) * (s.pu - pin[v]) + c.sm;
-                if (lb > B) continue;  // budget pruning
+                const double *rL = &A[(size_t)(L < N ? eo[L] : N) * n];
 #if CONS_OP
-                {  // arc L→v: column v and row L become used
-                    const int L = s.last;
-                    auto pl = [&](int a) { return !(s.ue[er[a] >> 6] >> (er[a] & 63) & 1); };  // agent placed
-                    double oi = s.oi, oo = s.oo;
-                    const int x = sp[v], y = su[L];
-                    if (x != L && (x == N || pl(x))) oi -= pIn[v];       // v was an in-orphan
-                    if (y != v && (y == N || !pl(y))) oi += pIn[y];      // L's AP successor loses its in-arc
-                    if (y != N && pl(y)) oo -= pOut[L];                  // L was an out-orphan
-                    if (x != L && x != N && x != v && !pl(x)) oo += pOut[x];  // v's AP predecessor loses its out-arc
+                // Arc L → v: column v and row L become used.
+                auto pl = [&](int a) { return !(s.ue[a >> 6] >> (a & 63) & 1); };  // agent placed
+                auto fut = [](double oi, double oo) {
+                    return CONS_OPM == 0 ? max(oi, oo) : CONS_OPM == 1 ? oi : CONS_OPM == 2 ? oo : 0.5 * (oi + oo);
+                    };
+                const int y = se[L];
+                const bool yu = y == N || !pl(y);             // L's AP successor is unplaced: loses its in-arc
+                const double ooL = yu ? s.oo : s.oo - pOut[L];  // else L was an out-orphan
+                const double sb = (s.reg + CONS_OP * 0.01 * fut(yu ? s.oi + pIn[y] : s.oi, ooL)) * fG + kB * (double)s.lb;
+#else
+                const double sb = s.reg * fG + kB * (double)s.lb;
+#endif
+                // Candidates: e; unless it is forced, also the CONS_K smallest rc(L, ·), less those with q > lim.
+                const double lim = cut - sb + 1e-9 * (1 + fabs(sb));
+                Ent cd[CONS_K + 2];
+                int m = 1, ts = -1;  // ts: T*, see below
+                cd[0] = {rL[eo[e]], e, eo[e]};
+                if (te[e] > k) {
+                    auto &rw = row[L];
+                    if (rk[L] != k) {
+                        rk[L] = k;
+                        auto out = [&](const Ent &x) { return !(un[x.v >> 6] >> (x.v & 63) & 1); };
+                        if (rw.empty()) {
+                            for (int i = 0; i < N; ++i)
+                                if (un[i >> 6] >> (i & 63) & 1) rw.push_back({rL[eo[i]], i, eo[i]});
+                            sort(rw.begin(), rw.end(), [](const Ent &a, const Ent &b) { return a.r != b.r ? a.r < b.r : a.id < b.id; });
+                        } else if ((int)rw.size() * 4 > nU * 5) rw.erase(remove_if(rw.begin(), rw.end(), out), rw.end());
+                        ra[L] = (int)act.size();
+                        int i = 0;
+                        for (; i < (int)rw.size() && (int)act.size() < ra[L] + 20; ++i)
+                            if (aa[rw[i].v >> 6] >> (rw[i].v & 63) & 1) act.push_back({rw[i], 0, 0});
+                        rx[L] = i, rb[L] = (int)act.size();
+                        double z = i < (int)rw.size() ? (rw[i].r - cvm) * fG : 1e300;
+                        for (int j = rb[L] - 1; j >= ra[L]; --j) {
+                            Act &a = act[j];
+                            a.q = (a.x.r - cv[a.x.v]) * fG + kB * (double)dl[a.x.v], a.z = z = min(z, a.q);
+                        }
+                    }
+                    int c = 0;  // available agents seen
+                    const Act *a = act.data() + ra[L], *ae = act.data() + rb[L];
+                    for (; a < ae && c < CONS_K && a->z <= lim; ++a) {
+                        const int b = s.av[a->x.v >> 6] >> (a->x.v & 63) & 1;
+                        cd[m] = a->x, m += b & (a->q <= lim) & (a->x.v != e), c += b;
+                    }
+                    if (a == ae)
+                        for (int i = rx[L]; i < (int)rw.size() && c < CONS_K; ++i)
+                            if (s.av[rw[i].v >> 6] >> (rw[i].v & 63) & 1) {
+                                ++c;
+                                if (rw[i].v != e) cd[m++] = rw[i];
+                            }
+                }
+                for (int j = 0; j < m; ++j) {
+                    const int v = cd[j].v;
+                    Ch c;
+                    c.v = v, c.reg = s.reg + cd[j].r + (k == N ? rc(cd[j].id, N) : 0.0);
+#if CONS_OP
+                    double oi = s.oi, oo = ooL;
+                    const int x = sp[v];
+                    if (x != L) {
+                        if (x == N || pl(x)) oi -= pIn[v];  // v was an in-orphan
+                        else if (x != v) oo += pOut[x];     // v's AP predecessor loses its out-arc
+                    }
+                    if (y != v && yu) oi += pIn[y];
                     if (k == N) oi = oo = 0;
                     c.oi = oi, c.oo = oo;
-                    const double fut = CONS_OPM == 0 ? max(oi, oo) : CONS_OPM == 1 ? oi : CONS_OPM == 2 ? oo : 0.5 * (oi + oo);
-                    c.sc = (c.reg + CONS_OP * 0.01 * fut) * fG + CONS_KAPPA * (double)lb / (double)B;
-                }
+                    const double g = (c.reg + CONS_OP * 0.01 * fut(oi, oo)) * fG;
 #else
-                c.sc = c.reg * fG + CONS_KAPPA * (double)lb / (double)B;
+                    const double g = c.reg * fG;
 #endif
-                c.key = (s.h ^ zb[v]) ^ zl[v], c.edf = v == e;
-                ks.push_back({c.sc, (uint32_t)pi << 9 | v, (uint32_t)ch.size()}), ch.push_back(c);
+                    c.lb = s.lb + dl[v];
+                    if (g + kB * (double)c.lb >= cut) continue;
+                    if (v != e) {
+                        // Exact feasibility (Hall, unit jobs): placing v at k keeps s completable iff
+                        // tr[v] ≤ T*, the first deadline b ≥ k with #{unplaced: tr ≤ b} = b − k + 1.
+                        for (int w = 0, q = k; ts < 0; ++w) {
+                            if (w == NW) ts = N;
+                            else if (te[w * 64] >= q + s.nu[w]) q += s.nu[w];  // none in this word
+                            else
+                                for (uint64_t x = s.ue[w]; x; x &= x - 1, ++q) {
+                                    const int b = te[w * 64 + __builtin_ctzll(x)];
+                                    if (b == q || b == N) { ts = b; break; }
+                                }
+                        }
+                        if (te[v] > ts) continue;
+                    }
+                    const int q = sr[v], qw = q >> 6;
+                    ll aO = -iO[qw], aP = -iP[qw];
+                    for (int w = 0; w < qw; ++w) aO += s.bO[w], aP += s.bP[w];
+                    for (uint64_t x = s.us[qw] & ~is[qw] & ((1ULL << (q & 63)) - 1); x; x &= x - 1)
+                        aO += os[qw * 64 + __builtin_ctzll(x)], aP += ps[qw * 64 + __builtin_ctzll(x)];
+                    c.lb += oe[v] * aP - pe[v] * aO;
+                    if (c.lb > B) continue;  // budget pruning
+                    const double sc = g + CONS_KAPPA * (double)c.lb / (double)B;
+                    if (sc >= cut) continue;
+                    ks.push_back({sc, (uint32_t)pi << 9 | cd[j].id, (uint32_t)ch.size()}), ch.push_back(c);
+                }
+            }
+            const size_t q = (size_t)(Wb * use * mg * ((nP - 1) / step + 1) / nP);
+            if (!ph && step > 1 && q < ks.size()) {
+                nth_element(ks.begin(), ks.begin() + q, ks.end(), [](const Key &a, const Key &b) { return a.sc < b.sc; });
+                cut = nextafter(ks[q].sc, 1e300);
+                ks.erase(remove_if(ks.begin(), ks.end(), [&](const Key &x) { return x.sc >= cut; }), ks.end());
             }
         }
-        // Admit in (score, parent, agent) order: sort only the chunk in use.
-        auto lt = [](const Key &a, const Key &b) { return a.sc != b.sc ? a.sc < b.sc : a.t < b.t; };
-        nb.clear(), ts.assign(beam.size(), -1), ++stamp;
-        for (size_t i = 0, d = 0; i < ks.size() && (int)nb.size() < Wb; ++i) {
+        // Admit in (score, parent, agent) order: bucket the keys by score, sort the bucket in use.
+        const int nk = (int)ks.size(), NB = nk / 2 + 1;
+        double ka = 1e300, kz = -1e300;
+        for (const Key &x : ks) ka = min(ka, x.sc), kz = max(kz, x.sc);
+        const double kf = kz > ka ? (NB - 1) / (kz - ka) : 0;
+        kb.resize(nk), k2.resize(nk), kc.assign(NB + 1, 0);
+        for (int j = 0; j < nk; ++j) ++kc[(kb[j] = min(NB - 1, (int)((ks[j].sc - ka) * kf))) + 1];
+        for (int j = 1; j <= NB; ++j) kc[j] += kc[j - 1];
+        for (int j = 0; j < nk; ++j) k2[kc[kb[j]]++] = ks[j];  // after it, kc[j] = end of bucket j
+        nb.clear(), ++stamp;
+        int i = 0;
+        for (int d = 0, bk = 0; i < nk && (int)nb.size() < Wb; ++i) {
             if (i == d) {
-                d = min(ks.size(), i + (Wb - nb.size()) * 5 / 4 + 16);
-                if (d < ks.size()) nth_element(ks.begin() + i, ks.begin() + d - 1, ks.end(), lt);
-                sort(ks.begin() + i, ks.begin() + d, lt);
+                while (d == i) d = kc[bk++];
+                if (d - i > 1)
+                    sort(k2.begin() + i, k2.begin() + d, [](const Key &a, const Key &b) { return a.sc != b.sc ? a.sc < b.sc : a.t < b.t; });
             }
-            const Ch &c = ch[ks[i].i];
-            size_t hi = (c.key * 0x9E3779B97F4A7C15ULL) >> (64 - HBITS);
-            while (hs[hi] == stamp && hk[hi] != c.key) hi = (hi + 1) & ((1 << HBITS) - 1);
+            const Ch &c = ch[k2[i].i];
+            const St &p = beam[k2[i].t >> 9];
+            const int v = c.v, r = sr[v];
+            const uint64_t key = (p.h ^ zb[v]) ^ zl[v];
+            size_t hi = (key * 0x9E3779B97F4A7C15ULL) >> (64 - HBITS);
+            while (hs[hi] == stamp && hk[hi] != key) hi = (hi + 1) & ((1 << HBITS) - 1);
             if (hs[hi] == stamp) continue;  // duplicate (placed set, last)
-            const St &p = beam[c.par];
-            if (!c.edf) {
-                // Exact feasibility (Hall, unit jobs): placing v at k keeps p completable iff
-                // tr[v] ≤ T*, the first deadline b ≥ k with #{unplaced: tr ≤ b} = b − k + 1.
-                int &t = ts[c.par];
-                if (t < 0) {
-                    int q = k;
-                    for (int w = 0; w < NW && t < 0; ++w)
-                        for (uint64_t x = p.ue[w]; x; x &= x - 1, ++q) {
-                            int b = tr[eo[w * 64 + __builtin_ctzll(x)]];
-                            if (b == q || b == N) { t = b; break; }
-                        }
-                }
-                if (tr[c.v] > t) continue;
-            }
-            hs[hi] = stamp, hk[hi] = c.key;
-            St t = p;
-            const int r = sr[c.v];
-            t.ue[er[c.v] >> 6] &= ~(1ULL << (er[c.v] & 63)), t.us[r >> 6] &= ~(1ULL << (r & 63));
-            t.cO[r >> 6] -= O[c.v], t.cP[r >> 6] -= pin[c.v];
-            nv.push_back(c.v), np.push_back(p.nd), t.nd = (int)nv.size() - 1;
-            t.last = c.v, t.reg = c.reg, t.cp = c.cp, t.sm = c.sm, t.sc = c.sc;
-            t.so += O[c.v], t.pu -= pin[c.v], t.h ^= zb[c.v];
+            hs[hi] = stamp, hk[hi] = key;
+            nb.push_back(p);
+            St &t = nb.back();
+            t.ue[v >> 6] &= ~(1ULL << (v & 63)), t.av[v >> 6] &= ~(1ULL << (v & 63)), --t.nu[v >> 6];
+            t.us[r >> 6] &= ~(1ULL << (r & 63)), t.bO[r >> 6] -= os[r], t.bP[r >> 6] -= ps[r];
+            auto ready = [&](int s) {  // all predecessors placed: s becomes available
+                for (int j = po[s]; j < po[s + 1]; ++j)
+                    if (pm[j].second & t.ue[pm[j].first]) return;
+                t.av[s >> 6] |= 1ULL << (s & 63);
+                };
+            for (int j = qo[v]; j < qo[v + 1]; ++j)
+                if (le[sq[j]] <= k) ready(sq[j]);
+            for (int s : rel[k + 1]) ready(s);
+            nv.push_back(eo[v]), np.push_back(p.nd), t.nd = (int)nv.size() - 1;
+            t.last = v, t.reg = c.reg, t.lb = c.lb, t.h ^= zb[v];
 #if CONS_OP
             t.oi = c.oi, t.oo = c.oo;
 #ifdef LOCAL
 #ifdef CONS_OPCHK
             if (k < N) {  // brute recomputation of both orphan sums
-                auto pl = [&](int a) { return !(t.ue[er[a] >> 6] >> (er[a] & 63) & 1); };
+                auto pl = [&](int a) { return !(t.ue[a >> 6] >> (a & 63) & 1); };
                 auto rowUsed = [&](int x) { return x == N ? true : pl(x) && x != t.last; };
                 double bi = 0, bo = 0;
                 for (int y = 0; y <= N; ++y)
                     if ((y == N || !pl(y)) && rowUsed(sp[y])) bi += pIn[y];
                 for (int x = 0; x < N; ++x)
-                    if ((!pl(x) || x == t.last) && su[x] < N && pl(su[x])) bo += pOut[x];
+                    if ((!pl(x) || x == t.last) && se[x] < N && pl(se[x])) bo += pOut[x];
                 ++opChk;
                 if (fabs(bi - t.oi) > 1e-6 * (1 + fabs(bi)) || fabs(bo - t.oo) > 1e-6 * (1 + fabs(bo))) ++opMis;
             }
 #endif
 #endif
 #endif
-            nb.push_back(t);
+        }
+        if ((int)nb.size() < Wb && cut < 1e300) {  // the cut was too low: redo the level
+            ++redos, mg *= 2, nv.resize(tree), np.resize(tree);
+            goto again;
         }
         if (nb.empty()) return {};
+        use = max((double)i / (double)nb.size(), use * 0.95);
         swap(beam, nb);
     }
+#ifdef LOCAL
+    const double tBeam = elapsed() - tb;
+#endif
     ld bestP = -1;  // output: the final state with the most points
     vector<int> perm(N), best;
     for (const St &s : beam) {
@@ -1596,7 +1693,7 @@ vector<int> construct() {
     }
 #ifdef LOCAL
     cerr << fixed << setprecision(6) << "construct: W " << W0 << " min " << wmin << " best pts " << bestP
-        << " states " << beam.size() << " t=" << elapsed() << "\n";
+        << " states " << beam.size() << " redo " << redos << " beam=" << tBeam << " t=" << elapsed() << "\n";
 #if CONS_OP
 #ifdef CONS_OPCHK
     cerr << "orphan check: " << opChk << " states, " << opMis << " mismatches\n";
