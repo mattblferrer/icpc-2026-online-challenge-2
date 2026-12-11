@@ -172,7 +172,7 @@ Record results and anything tried in DECISIONS.md as you go, including ideas tha
 
 ### Where to start (as of 2026-12-11, after 13i)
 
-- **Current best:** `7dc942c` (M13i), CF **909.497** (E-138). Rank 50 was at 908.3 on 2026-12-10. The contest ends 2026-12-22 10:59 UTC.
+- **Current best:** `7dc942c` (M13i), CF **909.497** (E-138). Rank 50 was at 908.3 on 2026-12-10 and is 910.5 on 2026-12-11; rank 1 is 914.4 (F-51). The contest ends 2026-12-22 10:59 UTC.
 - **13a done, 13b rejected (2026-12-11):** 13a is in `main.cpp` and `bin/submit.cpp`, committed as `f81876f`, CF 902.572 (E-119). Read IM-57, F-44, F-45 and E-113 to E-119. 13g done (IM-58), committed as `d560385`.
 - **13h done (2026-12-11):** committed as `39248d5`, CF 907.067. Read IM-60, F-48, F-49 and E-124 to E-130. 13j done, committed as `e7a77fd` (IM-62, E-131 to E-133). 13i done, committed as `7dc942c`, CF 909.497 (IM-63, E-134 to E-138). Timed A/Bs: use `tools/iab.py`, not `bench.py --ab` (F-46).
 - **Scratch tools in `bin/m13i/`:** `prof.py SRC OUT` (inserts section timers into the priced beam), `pin.py CORE exes files` (pinned runs, prints widths and timings), `pscr.py` (as in `bin/m13h/`, own cache), `an.py` (splits an `iab.py` result by family).
