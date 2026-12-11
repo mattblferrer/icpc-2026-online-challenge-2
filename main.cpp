@@ -1281,7 +1281,13 @@ vector<int> polishOrder(const vector<int> &start, double deadline) {
 #define TTW_T 0.3  // s: the short SA, with its polish
 #endif
 #ifndef TTW_HI
-#define TTW_HI -0.03  // ln(construction / short SA) above it: the wide beam gets the time; else the SA (13h; 0.005 before)
+#define TTW_HI -0.07  // ln(construction / short SA) above it: the wide beam gets the time; else the SA (13j)
+#endif
+#ifndef TTW_HB
+#define TTW_HB 0.005  // the same when the budget is tight (13j)
+#endif
+#ifndef TTW_B
+#define TTW_B 0.6  // tight: the short SA's cost exceeds this share of the budget
 #endif
 #ifndef TTW_L
 #define TTW_L 0.3  // s: low-T SA and polish after the wide beam
@@ -2697,9 +2703,9 @@ int main(int argc, char **argv) {
             swap(keep, consOrd);
             const double lead = (double)(logl(eC.points) - logl(eS.points));
 #ifdef LOCAL
-            cerr << "lead " << lead << "\n";
+            cerr << "lead " << lead << " cost/B " << (double)eS.cost / (double)B << "\n";
 #endif
-            if (lead > TTW_HI) {
+            if (lead > ((double)eS.cost > TTW_B * (double)B ? TTW_HB : TTW_HI)) {
                 bs.wmax = max(bs.wmax, 65536.0);
                 bool ok = false;
 #if PRICE

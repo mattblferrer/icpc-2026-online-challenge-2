@@ -1092,7 +1092,13 @@ return s.perm;
 #define TTW_T 0.3
 #endif
 #ifndef TTW_HI
-#define TTW_HI -0.03
+#define TTW_HI -0.07
+#endif
+#ifndef TTW_HB
+#define TTW_HB 0.005
+#endif
+#ifndef TTW_B
+#define TTW_B 0.6
 #endif
 #ifndef TTW_L
 #define TTW_L 0.3
@@ -2313,7 +2319,7 @@ swap(keep,consOrd);
 const Eval eS=take(anneal(init,sh),"short SA");
 swap(keep,consOrd);
 const double lead=(double)(logl(eC.points)-logl(eS.points));
-if(lead>TTW_HI){
+if(lead>((double)eS.cost>TTW_B*(double)B?TTW_HB:TTW_HI)){
 bs.wmax=max(bs.wmax,65536.0);
 bool ok=false;
 #if PRICE

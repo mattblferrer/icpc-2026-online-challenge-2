@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Produce the Codeforces submission file from main.cpp (F-32: sources over 65,535 chars are rejected).
 
-    python tools/strip.py [SRC] [-o OUT]          # defaults: SRC = main.cpp, OUT = bin/submit.cpp
+    python tools/strip.py [SRC] [-o OUT]          # defaults: SRC = main.cpp, OUT = submit.cpp
 
 Steps, one output line per remaining input line (so compiler line numbers stay roughly useful):
   1. Remove `//` and `/* */` comments outside string and char literals (handles '"', escaped
@@ -202,7 +202,7 @@ def squeeze(lines):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("src", nargs="?", default="main.cpp")
-    ap.add_argument("-o", "--out", default=os.path.join("bin", "submit.cpp"))
+    ap.add_argument("-o", "--out", default="submit.cpp")
     a = ap.parse_args()
     with open(a.src, "rb") as f:
         raw = f.read()
