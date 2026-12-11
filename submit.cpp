@@ -1,0 +1,2344 @@
+#include <bits/stdc++.h>
+#include <immintrin.h>
+using namespace std;
+using ll=long long;
+using ld=long double;
+#define dbg(x)
+struct Reader{
+vector<char>buf;
+size_t p=0;
+explicit Reader(FILE*f){
+size_t cap=1<<22,len=0;
+buf.resize(cap);
+while(true){
+size_t got=fread(buf.data()+len,1,cap-len,f);
+len+=got;
+if(len<cap)break;
+cap*=2;
+buf.resize(cap);
+}
+buf.resize(len);
+buf.push_back('\0');
+}
+void skip(){
+while(p<buf.size()&&(buf[p]==' '||buf[p]=='\n'||buf[p]=='\r'||buf[p]=='\t'||
+buf[p]=='\v'||buf[p]=='\f'))
+++p;
+}
+ll readInt(){
+skip();
+bool neg=false;
+if(buf[p]=='-'||buf[p]=='+')neg=buf[p++]=='-';
+ll v=0;
+while(buf[p]>='0'&&buf[p]<='9')v=v*10+(buf[p++]-'0');
+return neg? -v:v;
+}
+ll readMilli(){
+skip();
+ll ip=0;
+while(buf[p]>='0'&&buf[p]<='9')ip=ip*10+(buf[p++]-'0');
+ll fp=0;
+int nd=0;
+if(buf[p]=='.'){
+++p;
+while(buf[p]>='0'&&buf[p]<='9'){
+if(nd<3)fp=fp*10+(buf[p]-'0'),++nd;
+++p;
+}
+}
+while(nd<3)fp*=10,++nd;
+return ip*1000+fp;
+}
+};
+int N;
+ll L0,B;
+vector<ll>Qm;
+vector<ll>O,pin,pout;
+vector<int>SRm;
+ll QsumM;
+int M;
+vector<int>eu,ev;
+vector<vector<int>>preds,succs;
+vector<int>lo,hi;
+const int SR_SHIFT=13,SR_MASK=(1<<SR_SHIFT)-1;
+inline int SRv(int a,int b){return SRm[a*N+b];}
+inline int S(int a,int b){return SRv(a,b)>>SR_SHIFT;}
+inline int R(int a,int b){return SRv(a,b)&SR_MASK;}
+void readInput(){
+Reader in(stdin);
+N=(int)in.readInt();
+L0=in.readInt();
+B=in.readInt();
+Qm.resize(N),O.resize(N),pin.resize(N),pout.resize(N);
+QsumM=0;
+for(int i=0;i<N;++i){
+Qm[i]=in.readMilli();
+O[i]=in.readInt();
+pin[i]=in.readInt();
+pout[i]=in.readInt();
+QsumM+=Qm[i];
+}
+SRm.assign((size_t)N*N,0);
+for(int i=0;i<N*N;++i)SRm[i]=(int)in.readMilli()<<SR_SHIFT;
+for(int i=0;i<N*N;++i)SRm[i]|=(int)in.readMilli();
+M=(int)in.readInt();
+eu.resize(M),ev.resize(M);
+preds.assign(N,{}),succs.assign(N,{});
+for(int k=0;k<M;++k){
+eu[k]=(int)in.readInt()-1;
+ev[k]=(int)in.readInt()-1;
+succs[eu[k]].push_back(ev[k]);
+preds[ev[k]].push_back(eu[k]);
+}
+lo.resize(N),hi.resize(N);
+for(int i=0;i<N;++i)lo[i]=(int)in.readInt(),hi[i]=(int)in.readInt();
+}
+struct Eval{
+bool valid=false;
+const char*reason="";
+ll cost=0;
+ll Gm=0,Em=0;
+ld points=0;
+};
+inline double logObjective(ll Gm,ll Em,ll cost){
+return log((double)(QsumM+Gm)*1e-3)-(double)cost/(double)B-0.002*1e-3*(double)Em;
+}
+Eval fullEval(const vector<int> &perm){
+Eval e;
+if((int)perm.size()!=N)return e.reason="wrong length",e;
+vector<int>pos(N,-1);
+for(int k=0;k<N;++k){
+int a=perm[k];
+if(a<0||a>=N)return e.reason="agent identifier outside [1,N]",e;
+if(pos[a]>=0)return e.reason="duplicate agent",e;
+if(k+1<lo[a]||k+1>hi[a])return e.reason="position interval violated",e;
+pos[a]=k;
+}
+for(int k=0;k<M;++k)
+if(pos[eu[k]]>=pos[ev[k]])return e.reason="precedence constraint violated",e;
+ll context=L0,cost=0,Gm=0,Em=0;
+for(int k=0;k<N;++k){
+int a=perm[k];
+cost+=pin[a]*context+pout[a]*O[a];
+context+=O[a];
+if(k+1<N)Gm+=S(a,perm[k+1]),Em+=R(a,perm[k+1]);
+}
+e.cost=cost,e.Gm=Gm,e.Em=Em;
+if(cost>B)return e.reason="token-cost budget exceeded",e;
+e.valid=true;
+const ld q=(ld)QsumM/1000;
+const ld upper=q+100.0L*(N-1);
+const ld quality=upper==0?1:(q+(ld)Gm/1000)/upper;
+e.points=100.0L*quality*expl(-(ld)cost/B)*expl(-0.002L*((ld)Em/1000));
+return e;
+}
+void printEval(const Eval&e,ostream&os){
+if(!e.valid){
+os<<"valid: no\nreason: "<<e.reason<<"\npoints: 0.0000000000\n";
+return;
+}
+os<<"valid: yes\ncost: "<<e.cost<<" / "<<B<<"\n"
+<<fixed<<setprecision(6)<<"gain: "<<(ld)e.Gm/1000<<"\nrisk: "<<(ld)e.Em/1000<<"\n"
+<<setprecision(10)<<"points: "<<e.points<<"\n";
+}
+void printOrder(const vector<int> &perm){
+string s;
+s.reserve(N*4);
+for(int k=0;k<N;++k){
+if(k)s+=' ';
+s+=to_string(perm[k]+1);
+}
+s+='\n';
+fwrite(s.data(),1,s.size(),stdout);
+}
+const auto T_START=chrono::steady_clock::now();
+inline double elapsed(){return chrono::duration<double>(chrono::steady_clock::now()-T_START).count();}
+#ifndef TLIM
+#define TLIM 4.7
+#endif
+const double TIME_LIMIT=TLIM;
+mt19937_64 rng(20261210);
+ll costOf(const vector<int> &perm){
+ll context=L0,cost=0;
+for(int a:perm)cost+=pin[a]*context+pout[a]*O[a],context+=O[a];
+return cost;
+}
+vector<int>tl,tr,topo;
+vector<bitset<500>>anc,desc_;
+bool tightOk=false;
+bool tightenIntervals(){
+tl=lo,tr=hi;
+vector<int>indeg(N);
+for(int v=0;v<N;++v)indeg[v]=(int)preds[v].size();
+topo.clear();
+for(int v=0;v<N;++v)
+if(!indeg[v])topo.push_back(v);
+for(size_t h=0;h<topo.size();++h)
+for(int s:succs[topo[h]])
+if(--indeg[s]==0)topo.push_back(s);
+if((int)topo.size()!=N)return false;
+anc.assign(N,{}),desc_.assign(N,{});
+for(int v:topo)
+for(int u:preds[v])anc[v]|=anc[u],anc[v].set(u);
+for(int h=N-1;h>=0;--h){
+int v=topo[h];
+for(int s:succs[v])desc_[v]|=desc_[s],desc_[v].set(s);
+}
+for(int v=0;v<N;++v){
+tl[v]=max(tl[v],1+(int)anc[v].count());
+tr[v]=min(tr[v],N-(int)desc_[v].count());
+}
+for(int v:topo)
+for(int u:preds[v])tl[v]=max(tl[v],tl[u]+1);
+for(int h=N-1;h>=0;--h){
+int v=topo[h];
+for(int s:succs[v])tr[v]=min(tr[v],tr[s]-1);
+}
+for(int v=0;v<N;++v)
+if(tl[v]>tr[v])return false;
+return true;
+}
+vector<double>skey;
+inline bool edfBefore(int a,int b){
+if(tr[a]!=tr[b])return tr[a]<tr[b];
+if(skey[a]!=skey[b])return skey[a]<skey[b];
+return a<b;
+}
+bool edfComplete(int k0,const vector<char> &placed,const vector<int> &rem,vector<int> *out){
+static vector<int>cnt;
+cnt=rem;
+auto rcmp=[](int a,int b){return edfBefore(b,a);};
+priority_queue<int,vector<int>,decltype(rcmp)>ready(rcmp);
+priority_queue<pair<int,int>,vector<pair<int,int>>,greater<>>waiting;
+for(int v=0;v<N;++v)
+if(!placed[v]&&cnt[v]==0)waiting.push({tl[v],v});
+for(int t=k0;t<=N;++t){
+while(!waiting.empty()&&waiting.top().first<=t)ready.push(waiting.top().second),waiting.pop();
+if(ready.empty())return false;
+int v=ready.top();
+ready.pop();
+if(tr[v]<t)return false;
+if(out)out->push_back(v);
+for(int s:succs[v])
+if(--cnt[s]==0)waiting.push({tl[s],s});
+}
+return true;
+}
+void setSmithKeys(double noise){
+skey.assign(N,0);
+normal_distribution<double>nd(0.0,1.0);
+for(int a=0;a<N;++a){
+skey[a]=(double)O[a]/(double)pin[a];
+if(noise>0)skey[a]*=exp(noise*nd(rng));
+}
+}
+vector<int>greedyConstruct(){
+const int CAP=8;
+vector<char>placed(N,0);
+vector<int>rem(N),avail,cand,perm;
+for(int v=0;v<N;++v){
+rem[v]=(int)preds[v].size();
+if(!rem[v])avail.push_back(v);
+}
+auto place=[&](int v){
+placed[v]=1;
+for(int s:succs[v])--rem[s];
+};
+auto unplace=[&](int v){
+placed[v]=0;
+for(int s:succs[v])++rem[s];
+};
+for(int k=1;k<=N;++k){
+cand.clear();
+for(int v:avail)
+if(tl[v]<=k)cand.push_back(v);
+if(cand.empty())return{};
+int e=cand[0];
+for(int v:cand)
+if(edfBefore(v,e))e=v;
+if(tr[e]<k)return{};
+int pick=e;
+if(tr[e]>k){
+sort(cand.begin(),cand.end(),[](int a,int b){return skey[a]!=skey[b]?skey[a]<skey[b]:a<b;});
+int tries=0;
+for(int c:cand){
+if(c==e|| ++tries>CAP)break;
+if(tr[c]<k)continue;
+place(c);
+bool ok=edfComplete(k+1,placed,rem,nullptr);
+unplace(c);
+if(ok){
+pick=c;
+break;
+}
+}
+}
+place(pick);
+perm.push_back(pick);
+avail.erase(find(avail.begin(),avail.end(),pick));
+for(int s:succs[pick])
+if(rem[s]==0)avail.push_back(s);
+}
+return perm;
+}
+#ifndef HB
+#define HB 1
+#endif
+#if HB
+vector<int>SRt;
+#endif
+struct CostLS{
+vector<int>perm,pos;
+vector<ll>PO,PP;
+vector<int>slR,slL;
+#if HB
+vector<int>ed;
+#endif
+ll cost=0;
+void init(const vector<int> &p){
+perm=p;
+pos.assign(N,0);
+PO.assign(N+1,0),PP.assign(N+1,0);
+slR.assign(N,0),slL.assign(N,0);
+#if HB
+ed.assign(N,0);
+#endif
+refresh(0,N-1);
+cost=costOf(perm);
+}
+void refresh(int from,int to){
+for(int p=from;p<=to;++p){
+const int a=perm[p];
+pos[a]=p;
+PO[p+1]=PO[p]+O[a];
+PP[p+1]=PP[p]+pin[a];
+slR[p]=hi[a]-1-p;
+slL[p]=p-(lo[a]-1);
+}
+#if HB
+for(int p=max(0,from-1),e=min(N-2,to);p<=e;++p)ed[p]=SRv(perm[p],perm[p+1]);
+#endif
+}
+ll delta(int i,int j,int k)const{
+ll SOA=PO[j+1]-PO[i],SPA=PP[j+1]-PP[i];
+ll SOB=PO[k+1]-PO[j+1],SPB=PP[k+1]-PP[j+1];
+return SOB*SPA-SOA*SPB;
+}
+bool valid(int i,int j,int k)const{
+int lenA=j-i+1,lenB=k-j;
+for(int p=i;p<=j;++p)
+if(slR[p]<lenB)return false;
+for(int p=j+1;p<=k;++p)
+if(slL[p]<lenA)return false;
+if(lenA<=lenB){
+for(int p=i;p<=j;++p)
+for(int s:succs[perm[p]])
+if(pos[s]>j&&pos[s]<=k)return false;
+}
+else{
+for(int p=j+1;p<=k;++p)
+for(int u:preds[perm[p]])
+if(pos[u]>=i&&pos[u]<=j)return false;
+}
+return true;
+}
+void apply(int i,int j,int k,ll d){
+rotate(perm.begin()+i,perm.begin()+j+1,perm.begin()+k+1);
+refresh(i,k);
+cost+=d;
+}
+ll swapDelta(int p,int q)const{
+int x=perm[p],y=perm[q];
+ll SOM=PO[q]-PO[p+1],SPM=PP[q]-PP[p+1];
+return(pin[x]-pin[y])*SOM+(O[y]-O[x])*SPM+O[y]*pin[x]-O[x]*pin[y];
+}
+bool swapValid(int p,int q)const{
+int x=perm[p],y=perm[q];
+if(q+1>hi[x]||p+1<lo[y])return false;
+for(int s:succs[x])
+if(pos[s]<=q)return false;
+for(int u:preds[y])
+if(pos[u]>=p)return false;
+return true;
+}
+void applySwap(int p,int q,ll d){
+swap(perm[p],perm[q]);
+refresh(p,q);
+cost+=d;
+}
+bool descend(int L,double deadline){
+bool any=false,improved=true;
+while(improved&&elapsed()<deadline){
+improved=false;
+for(int i=0;i+1<N;++i){
+bool moved=false;
+for(int j=i;j<min(i+L,N-1)&& !moved;++j){
+int lenA=j-i+1,maxB=INT_MAX;
+for(int p=i;p<=j;++p)maxB=min(maxB,hi[perm[p]]-1-p);
+if(maxB<=0)break;
+for(int k=j+1;k<N&&k-j<=maxB;++k){
+int b=perm[k];
+if(k-lenA<lo[b]-1)break;
+bool bad=false;
+for(int u:preds[b])
+if(pos[u]>=i&&pos[u]<=j){bad=true;break;}
+if(bad)break;
+ll d=delta(i,j,k);
+if(d<0){
+apply(i,j,k,d);
+moved=improved=any=true;
+break;
+}
+}
+}
+}
+for(int k=1;k<N;++k){
+bool moved=false;
+for(int j=k-1;j>=max(0,k-L)&& !moved;--j){
+int lenB=k-j,maxA=INT_MAX;
+for(int p=j+1;p<=k;++p)maxA=min(maxA,p-(lo[perm[p]]-1));
+if(maxA<=0)break;
+for(int i=j;i>=0&&j-i+1<=maxA;--i){
+int a=perm[i];
+if(i+lenB>hi[a]-1)break;
+bool bad=false;
+for(int s:succs[a])
+if(pos[s]>j&&pos[s]<=k){bad=true;break;}
+if(bad)break;
+ll d=delta(i,j,k);
+if(d<0){
+apply(i,j,k,d);
+moved=improved=any=true;
+break;
+}
+}
+}
+}
+for(int p=0;p+2<N;++p){
+int x=perm[p];
+if(p+1<lo[x])continue;
+for(int q=p+2;q<N&&q+1<=hi[x];++q){
+ll d=swapDelta(p,q);
+if(d<0&&swapValid(p,q)){
+applySwap(p,q,d);
+improved=any=true;
+x=perm[p];
+}
+}
+}
+}
+return any;
+}
+void kick(int moves){
+if(N<2)return;
+for(int m=0,tries=0;m<moves&&tries<50*moves;++tries){
+if(rng()%3==0){
+int p=(int)(rng()%N),q=(int)(rng()%N);
+if(p>q)swap(p,q);
+if(q-p<2|| !swapValid(p,q))continue;
+applySwap(p,q,swapDelta(p,q));
+++m;
+continue;
+}
+int lenA=1+(int)(rng()%3),lenB=1+(int)(rng()%8);
+if(rng()&1)swap(lenA,lenB);
+if(lenA+lenB>N)continue;
+int i=(int)(rng()%(N-lenA-lenB+1));
+int j=i+lenA-1,k=j+lenB;
+if(!valid(i,j,k))continue;
+apply(i,j,k,delta(i,j,k));
+++m;
+}
+}
+};
+inline void checkState(const CostLS&,const char*){}
+vector<int>buildInitial(){
+if(!(tightOk=tightenIntervals())){
+}
+setSmithKeys(0);
+vector<int>start=greedyConstruct();
+if(start.empty()){
+vector<char>placed(N,0);
+vector<int>rem(N);
+for(int v=0;v<N;++v)rem[v]=(int)preds[v].size();
+edfComplete(1,placed,rem,&start);
+if((int)start.size()!=N){
+start.resize(N);
+iota(start.begin(),start.end(),0);
+}
+}
+const int L=8;
+CostLS cur;
+cur.init(start);
+checkState(cur,"greedy");
+cur.descend(L,TIME_LIMIT);
+checkState(cur,"descent");
+CostLS best=cur;
+int ils=0;
+for(int it=0;best.cost>B&&elapsed()<TIME_LIMIT;++it,++ils){
+if(it%20==19){
+setSmithKeys(0.3);
+vector<int>p=greedyConstruct();
+if(p.empty())continue;
+cur.init(p);
+}
+else{
+cur=best;
+cur.kick(2+(int)(rng()%6));
+checkState(cur,"kick");
+}
+cur.descend(L,TIME_LIMIT);
+checkState(cur,"ils descent");
+if(cur.cost<=best.cost)best=cur;
+}
+return best.perm;
+}
+struct SAState:CostLS{
+ll Gm=0,Em=0;
+void initSA(const vector<int> &p){
+init(p);
+recomputeGE();
+}
+void recomputeGE(){
+Gm=Em=0;
+for(int k=0;k+1<N;++k)Gm+=S(perm[k],perm[k+1]),Em+=R(perm[k],perm[k+1]);
+}
+void deltaGE(int i,int j,int k,ll&dG,ll&dE)const{
+const int a0=perm[i],a1=perm[j],b0=perm[j+1],b1=perm[k];
+int p=SRv(b1,a0),m=SRv(a1,b0);
+dG=(ll)(p>>SR_SHIFT)-(m>>SR_SHIFT);
+dE=(ll)(p&SR_MASK)-(m&SR_MASK);
+if(i>0){
+const int x=perm[i-1];
+p=SRv(x,b0),m=SRv(x,a0);
+dG+=(ll)(p>>SR_SHIFT)-(m>>SR_SHIFT);
+dE+=(ll)(p&SR_MASK)-(m&SR_MASK);
+}
+if(k+1<N){
+const int y=perm[k+1];
+p=SRv(a1,y),m=SRv(b1,y);
+dG+=(ll)(p>>SR_SHIFT)-(m>>SR_SHIFT);
+dE+=(ll)(p&SR_MASK)-(m&SR_MASK);
+}
+}
+void swapDeltaGE(int p,int q,ll&dG,ll&dE)const{
+const int x=perm[p],y=perm[q],u=perm[p+1],v=perm[q-1];
+int p1=SRv(y,u),p2=SRv(v,x),m1=SRv(x,u),m2=SRv(v,y);
+dG=(ll)(p1>>SR_SHIFT)+(p2>>SR_SHIFT)-(m1>>SR_SHIFT)-(m2>>SR_SHIFT);
+dE=(ll)(p1&SR_MASK)+(p2&SR_MASK)-(m1&SR_MASK)-(m2&SR_MASK);
+if(p>0){
+const int a=perm[p-1];
+p1=SRv(a,y),m1=SRv(a,x);
+dG+=(ll)(p1>>SR_SHIFT)-(m1>>SR_SHIFT);
+dE+=(ll)(p1&SR_MASK)-(m1&SR_MASK);
+}
+if(q+1<N){
+const int w=perm[q+1];
+p1=SRv(x,w),m1=SRv(y,w);
+dG+=(ll)(p1>>SR_SHIFT)-(m1>>SR_SHIFT);
+dE+=(ll)(p1&SR_MASK)-(m1&SR_MASK);
+}
+}
+};
+const double LN_ZERO= -1e6;
+inline double lnQG(ll qgM){return qgM>0?log((double)qgM*1e-3):LN_ZERO;}
+inline double fOf(ll Gm,ll Em,ll cost){
+return lnQG(QsumM+Gm)-(double)cost/(double)B-0.002e-3*(double)Em;
+}
+inline double deltaF(ll qgM,ll dG,ll dE,ll dC){
+double dg;
+if(dG==0)dg=0;
+else if(qgM>0&&qgM+dG>0){
+#ifndef EXACTMATH
+const double x=(double)dG/(double)qgM;
+dg=fabs(x)<0.02?x*(1-x*(0.5-x*(1.0/3-x*0.25))):log1p(x);
+#else
+dg=log1p((double)dG/(double)qgM);
+#endif
+}
+else dg=lnQG(qgM+dG)-lnQG(qgM);
+return dg-(double)dC/(double)B-0.002e-3*(double)dE;
+}
+#ifndef EXACTMATH
+struct ExpTable{
+static constexpr int SZ=4096;
+static constexpr double ZMAX=30.0,SCALE=SZ/ZMAX;
+double t[SZ+2];
+ExpTable(){
+for(int i=0;i<=SZ+1;++i)t[i]=exp(-(double)i/SCALE);
+}
+};
+const ExpTable EXPT;
+inline double fastExpNeg(double z){
+const double u=z*ExpTable::SCALE;
+const int i=(int)u;
+if(i>=ExpTable::SZ)return 0.0;
+return EXPT.t[i]+(u-i)*(EXPT.t[i+1]-EXPT.t[i]);
+}
+#endif
+#if HB
+#ifndef HB_U
+#define HB_U 50
+#endif
+#ifndef HB_2
+#define HB_2 0
+#endif
+#ifndef HB_T
+#define HB_T 1
+#endif
+#ifndef HB_W
+#define HB_W 64
+#endif
+#ifndef HB_C0
+#define HB_C0 2.25
+#endif
+#ifndef HB_C1
+#define HB_C1 0.25
+#endif
+long long hbMis=0;
+struct HBF{
+ll qg;
+double iq,ib;
+explicit HBF(ll q):qg(q),iq(q>0?1.0/(double)q:0),ib(1.0/(double)B){}
+inline double operator()(ll dG,ll dE,ll dC)const{
+double dg=0;
+if(dG!=0){
+if(qg>0&&qg+dG>0){
+const double x=(double)dG*iq;
+#ifndef EXACTMATH
+dg=fabs(x)<0.02?x*(1-x*(0.5-x*(1.0/3-x*0.25))):log1p(x);
+#else
+dg=log1p(x);
+#endif
+}
+else dg=lnQG(qg+dG)-lnQG(qg);
+}
+return dg-(double)dC*ib-0.002e-3*(double)dE;
+}
+};
+template<bool CHK>
+int sweepR(const SAState&s,int i,int j,const HBF&F,double*df,int*ix,int&cnt){
+if(j>=N-1)return 0;
+const int lenA=j-i+1,kc=min(N-1,j+HB_W);
+int msl=INT_MAX;
+for(int p=i;p<=j;++p)
+if((msl=min(msl,s.slR[p]))<=0)return 0;
+const int kv=(int)min<ll>(kc,(ll)j+msl);
+const ll SOA=s.PO[j+1]-s.PO[i],SPA=s.PP[j+1]-s.PP[i],O1=s.PO[j+1],P1=s.PP[j+1];
+const int*rI= &SRt[(size_t)s.perm[i]*N],*rJ= &SRm[(size_t)s.perm[j]*N];
+ll cG= -(ll)(s.ed[j]>>SR_SHIFT),cE= -(ll)(s.ed[j]&SR_MASK);
+if(i>0){
+const int p=SRv(s.perm[i-1],s.perm[j+1]),m=s.ed[i-1];
+cG+=(ll)(p>>SR_SHIFT)-(m>>SR_SHIFT),cE+=(ll)(p&SR_MASK)-(m&SR_MASK);
+}
+int n=0,c=cnt;
+bool ok=true;
+const int NN=N;
+for(int k=j+1;k<=(CHK?kc:kv);++k){
+const int b=s.perm[k];
+if(ok){
+bool bad=k>kv||s.slL[k]<lenA;
+for(int u:preds[b])
+if((unsigned)(s.pos[u]-i)<=(unsigned)(j-i)){bad=true;break;}
+if(bad){
+if(!CHK)break;
+ok=false;
+}
+}
+++n;
+const ll dC=(s.PO[k+1]-O1)*SPA-SOA*(s.PP[k+1]-P1);
+const int pn=rI[b];
+ll dG=cG+(pn>>SR_SHIFT),dE=cE+(pn&SR_MASK);
+if(k+1<NN){
+const int q=rJ[s.perm[k+1]],m=s.ed[k];
+dG+=(ll)(q>>SR_SHIFT)-(m>>SR_SHIFT),dE+=(ll)(q&SR_MASK)-(m&SR_MASK);
+}
+if(CHK){
+ll eG,eE;
+s.deltaGE(i,j,k,eG,eE);
+hbMis+=(ok!=s.valid(i,j,k))+(dC!=s.delta(i,j,k))+(dG!=eG)+(dE!=eE);
+}
+if(CHK&& !ok)continue;
+df[c]=F(dG,dE,dC),ix[c]=k,c+=s.cost+dC<=B;
+}
+cnt=c;
+return n;
+}
+template<bool CHK>
+int sweepL(const SAState&s,int j,int k,const HBF&F,double*df,int*ix,int&cnt){
+if(j<0)return 0;
+const int lenB=k-j,ic=max(0,j+1-HB_W);
+int msl=INT_MAX;
+for(int p=j+1;p<=k;++p)
+if((msl=min(msl,s.slL[p]))<=0)return 0;
+const int iv=(int)max<ll>(ic,(ll)j+1-msl);
+const ll SOB=s.PO[k+1]-s.PO[j+1],SPB=s.PP[k+1]-s.PP[j+1],O1=s.PO[j+1],P1=s.PP[j+1];
+const int*rK= &SRm[(size_t)s.perm[k]*N],*rB= &SRt[(size_t)s.perm[j+1]*N];
+ll cG= -(ll)(s.ed[j]>>SR_SHIFT),cE= -(ll)(s.ed[j]&SR_MASK);
+if(k+1<N){
+const int p=SRv(s.perm[j],s.perm[k+1]),m=s.ed[k];
+cG+=(ll)(p>>SR_SHIFT)-(m>>SR_SHIFT),cE+=(ll)(p&SR_MASK)-(m&SR_MASK);
+}
+int n=0,c=cnt;
+bool ok=true;
+for(int i=j;i>=(CHK?ic:iv);--i){
+const int a=s.perm[i];
+if(ok){
+bool bad=i<iv||s.slR[i]<lenB;
+for(int v:succs[a])
+if((unsigned)(s.pos[v]-j-1)<(unsigned)lenB){bad=true;break;}
+if(bad){
+if(!CHK)break;
+ok=false;
+}
+}
+++n;
+const ll dC=SOB*(P1-s.PP[i])-(O1-s.PO[i])*SPB;
+const int pn=rK[a];
+ll dG=cG+(pn>>SR_SHIFT),dE=cE+(pn&SR_MASK);
+if(i>0){
+const int q=rB[s.perm[i-1]],m=s.ed[i-1];
+dG+=(ll)(q>>SR_SHIFT)-(m>>SR_SHIFT),dE+=(ll)(q&SR_MASK)-(m&SR_MASK);
+}
+if(CHK){
+ll eG,eE;
+s.deltaGE(i,j,k,eG,eE);
+hbMis+=(ok!=s.valid(i,j,k))+(dC!=s.delta(i,j,k))+(dG!=eG)+(dE!=eE);
+}
+if(CHK&& !ok)continue;
+df[c]=F(dG,dE,dC),ix[c]=i,c+=s.cost+dC<=B;
+}
+cnt=c;
+return n;
+}
+#endif
+struct FastRng{
+uint64_t s;
+explicit FastRng(uint64_t seed):s(seed?seed:88172645463325252ULL){}
+inline uint64_t next(){
+s^=s>>12,s^=s<<25,s^=s>>27;
+return s*2685821657736338717ULL;
+}
+};
+#ifndef SWAP_PCT_V
+#define SWAP_PCT_V 25
+#endif
+#ifndef L1
+#define L1 15
+#endif
+#ifndef L2
+#define L2 35
+#endif
+#ifndef L3
+#define L3 65
+#endif
+#ifndef LMAX
+#define LMAX 100
+#endif
+#ifndef D1
+#define D1 50
+#endif
+#ifndef D2
+#define D2 80
+#endif
+#ifndef D3
+#define D3 95
+#endif
+#ifndef T0MUL
+#define T0MUL 1.0
+#endif
+#ifndef TENDR
+#define TENDR 3e-2
+#endif
+const uint32_t SWAP_PCT=SWAP_PCT_V;
+inline uint32_t fld(uint64_t w,int f){return(uint32_t)(w>>(16*f))&0xFFFFu;}
+inline int scale16(uint32_t u,uint32_t n){return(int)((u*n)>>16);}
+constexpr uint32_t pct16(uint32_t p){return(p<<16)/100;}
+inline int lenOf(uint32_t u,uint32_t v){
+if(u<pct16(L1))return 1;
+if(u<pct16(L2))return 2+scale16(v,3);
+if(u<pct16(L3))return 5+scale16(v,8);
+return 13+scale16(v,LMAX-12);
+}
+inline int distOf(uint32_t u,uint32_t v){
+if(u<pct16(D1))return 2+scale16(v,3);
+if(u<pct16(D2))return 5+scale16(v,12);
+if(u<pct16(D3))return 17+scale16(v,48);
+return 65+scale16(v,436);
+}
+struct Move{
+bool isSwap;
+int i,j,k;
+uint32_t ru;
+#if HB
+int hb,xi,xe;
+#endif
+};
+#ifndef TGT_PCT_V
+#define TGT_PCT_V 50
+#endif
+#ifndef TGT_K
+#define TGT_K 10
+#endif
+#ifndef TGT_SWAP
+#define TGT_SWAP 25
+#endif
+const uint32_t TGT_PCT=TGT_PCT_V;
+vector<int>candSucc,candPred;
+int candK=0;
+void buildCandidates(double qgReal){
+candK=min(TGT_K,N-1);
+candSucc.assign((size_t)N*max(candK,1),0);
+candPred.assign((size_t)N*max(candK,1),0);
+if(candK<=0)return;
+const double lam=0.002*qgReal;
+vector<pair<double,int>>v(N);
+for(int a=0;a<N;++a){
+int c=0;
+for(int b=0;b<N;++b)
+if(b!=a)v[c++]={-(S(a,b)-lam*R(a,b)),b};
+partial_sort(v.begin(),v.begin()+candK,v.begin()+c);
+for(int t=0;t<candK;++t)candSucc[(size_t)a*candK+t]=v[t].second;
+}
+for(int b=0;b<N;++b){
+int c=0;
+for(int a=0;a<N;++a)
+if(a!=b)v[c++]={-(S(a,b)-lam*R(a,b)),a};
+partial_sort(v.begin(),v.begin()+candK,v.begin()+c);
+for(int t=0;t<candK;++t)candPred[(size_t)b*candK+t]=v[t].second;
+}
+}
+inline bool sampleTargeted(FastRng&r,uint64_t w,const CostLS&st,Move&m){
+int a,b;
+const int x=scale16(fld(w,1),(uint32_t)N),t=scale16(fld(w,2),(uint32_t)candK);
+const uint32_t g=fld(w,3);
+if(g&0x8000u)a=x,b=candSucc[(size_t)x*candK+t];
+else b=x,a=candPred[(size_t)x*candK+t];
+const int pa=st.pos[a],pb=st.pos[b];
+if(pb==pa+1)return false;
+const bool side=g&0x4000u;
+if((g&0x3FFFu)<(TGT_SWAP<<14)/100){
+int p,q;
+if(side)p=pa+1,q=pb;
+else p=pb-1,q=pa;
+if(p>q)swap(p,q);
+if(p<0||q>=N||q-p<2)return false;
+m.isSwap=true,m.i=p,m.k=q;
+m.ru=(uint32_t)(r.next()>>32);
+return true;
+}
+m.isSwap=false;
+const uint64_t w2=r.next();
+m.ru=(uint32_t)(w2>>32);
+const int len=lenOf(fld(w2,0),fld(w2,1));
+if(pb>pa+1){
+if(side){
+m.i=pa+1,m.j=pb-1,m.k=min(N-1,pb+len-1);
+}
+else{
+m.j=pa,m.k=pb-1,m.i=max(0,pa-len+1);
+}
+#if HB && HB_T
+m.hb=side?1:2,m.xi=pa+1,m.xe=pb-1;
+#endif
+}
+else{
+m.i=pb,m.k=pa;
+if(side)m.j=min(pa-1,pb+len-1);
+else m.j=max(pb,pa-len);
+}
+return true;
+}
+uint32_t thTgt=0,thSwap=0,thSwapFb=0;
+void setMoveMix(){
+thTgt=(candK>0&&N>=4)?pct16(TGT_PCT):0;
+thSwapFb=N>=3?pct16(SWAP_PCT):0;
+thSwap=thTgt+(uint32_t)(((uint64_t)(65536-thTgt)*thSwapFb)>>16);
+}
+inline void sampleAny(FastRng&r,Move&m,const CostLS&st){
+uint64_t w=r.next();
+bool isSwap;
+#if HB
+m.hb=0;
+#endif
+if(fld(w,0)<thTgt){
+if(sampleTargeted(r,w,st,m))return;
+w=r.next();
+isSwap=fld(w,0)<thSwapFb;
+}
+else{
+isSwap=fld(w,0)<thSwap;
+}
+const uint64_t w2=r.next();
+m.ru=(uint32_t)(w2>>32);
+m.isSwap=isSwap;
+if(isSwap){
+const int d=min(distOf(fld(w,1),fld(w,2)),N-1);
+m.i=scale16(fld(w,3),(uint32_t)(N-d));
+m.k=m.i+d;
+return;
+}
+const int lenA=min(lenOf(fld(w,1),fld(w,2)),N-1);
+const int lenB=min(lenOf(fld(w,3),fld(w2,0)),N-lenA);
+m.i=scale16(fld(w2,1),(uint32_t)(N-lenA-lenB+1));
+m.j=m.i+lenA-1;
+m.k=m.j+lenB;
+#if HB
+if(HB_U>=100&&HB_2)m.hb=3;
+else{
+const uint64_t w3=r.next();
+if(fld(w3,0)<pct16(HB_U))m.hb=HB_2?3:1+(int)(fld(w3,1)&1);
+}
+m.xi=scale16(fld(w2,1),(uint32_t)(N-lenA+1)),m.xe=m.xi+lenA-1;
+#endif
+}
+inline void checkSA(const SAState&,const char*){}
+#ifndef RS_STAG
+#define RS_STAG 0.25
+#endif
+#ifndef RS_MINLEFT
+#define RS_MINLEFT 0.2
+#endif
+#ifndef RS_MODE
+#define RS_MODE 1
+#endif
+#ifndef RS_KICK
+#define RS_KICK 200
+#endif
+#ifndef RS_T
+#define RS_T 1.0
+#endif
+void randomWalk(SAState&s,FastRng&r,int moves){
+for(int m=0,tries=0;m<moves&&tries<200*moves;++tries){
+Move mv;
+sampleAny(r,mv,s);
+ll dC,dG,dE;
+if(mv.isSwap){
+dC=s.swapDelta(mv.i,mv.k);
+if(s.cost+dC>B|| !s.swapValid(mv.i,mv.k))continue;
+s.swapDeltaGE(mv.i,mv.k,dG,dE);
+s.applySwap(mv.i,mv.k,dC);
+}
+else{
+dC=s.delta(mv.i,mv.j,mv.k);
+if(s.cost+dC>B|| !s.valid(mv.i,mv.j,mv.k))continue;
+s.deltaGE(mv.i,mv.j,mv.k,dG,dE);
+s.apply(mv.i,mv.j,mv.k,dC);
+}
+s.Gm+=dG,s.Em+=dE;
+++m;
+}
+}
+#ifndef POLISH
+#define POLISH 1
+#endif
+#ifndef POLISH_RES
+#define POLISH_RES 0.03
+#endif
+#ifndef POLISH_STRAT
+#define POLISH_STRAT 0
+#endif
+#ifndef POLISH_REBUILD
+#define POLISH_REBUILD 0
+#endif
+#if POLISH
+inline double deltaFExact(ll qgM,ll dG,ll dE,ll dC){
+double dg=0;
+if(dG!=0)dg=(qgM>0&&qgM+dG>0)?log1p((double)dG/(double)qgM):lnQG(qgM+dG)-lnQG(qgM);
+return dg-(double)dC/(double)B-0.002e-3*(double)dE;
+}
+vector<int>polishOrder(const vector<int> &start,double deadline){
+SAState s;
+s.initSA(start);
+const int K=candK;
+long long moves=0,sweeps=0,evals=0,swapMoves=0;
+[[maybe_unused]]const double t0=elapsed(),f0=fOf(s.Gm,s.Em,s.cost);
+int bt=0,bi=0,bj=0,bk=0;
+ll bdC=0,bdG=0,bdE=0;
+double bdf=1e-12;
+auto commit=[&](int type,int i,int j,int k,ll dC,ll dG,ll dE){
+if(type==1)s.apply(i,j,k,dC);
+else s.applySwap(i,k,dC),++swapMoves;
+s.Gm+=dG,s.Em+=dE;
+++moves;
+};
+auto tryBlock=[&](int i,int j,int k)->bool{
+++evals;
+const ll dC=s.delta(i,j,k);
+if(s.cost+dC>B)return false;
+ll dG,dE;
+s.deltaGE(i,j,k,dG,dE);
+const double df=deltaFExact(QsumM+s.Gm,dG,dE,dC);
+if(df<=bdf|| !s.valid(i,j,k))return false;
+if(POLISH_STRAT==0)return commit(1,i,j,k,dC,dG,dE),true;
+bt=1,bi=i,bj=j,bk=k,bdC=dC,bdG=dG,bdE=dE,bdf=df;
+return false;
+};
+auto trySwap=[&](int p,int q)->bool{
+if(p>q)swap(p,q);
+if(p<0||q>=N||q-p<2)return false;
+++evals;
+const ll dC=s.swapDelta(p,q);
+if(s.cost+dC>B)return false;
+ll dG,dE;
+s.swapDeltaGE(p,q,dG,dE);
+const double df=deltaFExact(QsumM+s.Gm,dG,dE,dC);
+if(df<=bdf|| !s.swapValid(p,q))return false;
+if(POLISH_STRAT==0)return commit(2,p,0,q,dC,dG,dE),true;
+bt=2,bi=p,bk=q,bdC=dC,bdG=dG,bdE=dE,bdf=df;
+return false;
+};
+auto scanRow=[&](int i)->bool{
+bt=0,bdf=1e-12;
+const int x1=s.perm[i];
+const int*px1= &candPred[(size_t)x1*K];
+if(i>=1){
+const int a=s.perm[i-1];
+const int*sa= &candSucc[(size_t)a*K];
+for(int t=0;t<K;++t){
+const int j=s.pos[sa[t]]-1;
+if(j<i)continue;
+for(int u=0;u<K;++u){
+const int k=s.pos[px1[u]];
+if(k>j&&tryBlock(i,j,k))return true;
+}
+const int*sxe= &candSucc[(size_t)s.perm[j]*K];
+for(int u=0;u<K;++u){
+const int k=s.pos[sxe[u]]-1;
+if(k>j&&tryBlock(i,j,k))return true;
+}
+}
+}
+for(int u=0;u<K;++u){
+const int k=s.pos[px1[u]];
+if(k<i+1||k>N-2)continue;
+const int*pc= &candPred[(size_t)s.perm[k+1]*K];
+for(int v=0;v<K;++v){
+const int j=s.pos[pc[v]];
+if(j>=i&&j<k&&tryBlock(i,j,k))return true;
+}
+}
+const int*sx= &candSucc[(size_t)x1*K];
+for(int t=0;t<K;++t){
+const int pb=s.pos[sx[t]];
+if(trySwap(i+1,pb)||trySwap(i,pb-1))return true;
+}
+for(int t=0;t<K;++t){
+const int pa=s.pos[px1[t]];
+if(trySwap(pa+1,i)||trySwap(i-1,pa))return true;
+}
+if(bt){
+commit(bt,bi,bj,bk,bdC,bdG,bdE);
+return true;
+}
+return false;
+};
+bool timeUp=false,improved=true;
+while(improved&& !timeUp){
+improved=false;
+++sweeps;
+for(int i=0;i<N;++i){
+if(elapsed()>=deadline){
+timeUp=true;
+break;
+}
+while(scanRow(i)){
+improved=true;
+if(elapsed()>=deadline)break;
+}
+}
+}
+checkSA(s,"polish end");
+return s.perm;
+}
+#endif
+#ifndef CONS
+#define CONS 1
+#endif
+#ifndef CONS_W
+#define CONS_W 4096
+#endif
+#ifndef CONS_WMAX
+#define CONS_WMAX 16384
+#endif
+#ifndef CONS_T
+#define CONS_T 0.6
+#endif
+#ifndef CONS_K
+#define CONS_K 8
+#endif
+#ifndef CONS_KAPPA
+#define CONS_KAPPA 1.4
+#endif
+#ifndef CONS_SW
+#define CONS_SW 1
+#endif
+#ifndef CONS_SWF
+#define CONS_SWF 0.8
+#endif
+#ifndef CONS_TM
+#define CONS_TM 0.1
+#endif
+#ifndef CONS_OP
+#define CONS_OP 300
+#endif
+#ifndef TTW
+#define TTW 1
+#endif
+#ifndef TTW_W
+#define TTW_W 1024
+#endif
+#ifndef TTW_T
+#define TTW_T 0.3
+#endif
+#ifndef TTW_HI
+#define TTW_HI -0.03
+#endif
+#ifndef TTW_L
+#define TTW_L 0.3
+#endif
+#ifndef TTW_TM
+#define TTW_TM 0.03
+#endif
+#ifndef TTW_WMAX
+#define TTW_WMAX 32768
+#endif
+vector<int>consOrd;
+#if CONS
+void hungarian(int n,vector<double> &A,vector<int> &su){
+vector<double>u(n+1),v(n+1),mv(n+1);
+vector<int>p(n+1),way(n+1);
+vector<char>used(n+1);
+for(int i=1;i<=n;++i){
+p[0]=i;
+int j0=0;
+fill(mv.begin(),mv.end(),1e18),fill(used.begin(),used.end(),0);
+do{
+used[j0]=1;
+int i0=p[j0],j1=0;
+double d=1e18;
+const double*r= &A[(size_t)(i0-1)*n];
+for(int j=1;j<=n;++j)
+if(!used[j]){
+double c=r[j-1]-u[i0]-v[j];
+if(c<mv[j])mv[j]=c,way[j]=j0;
+if(mv[j]<d)d=mv[j],j1=j;
+}
+for(int j=0;j<=n;++j)
+if(used[j])u[p[j]]+=d,v[j]-=d;
+else mv[j]-=d;
+j0=j1;
+}while(p[j0]);
+do{
+int j1=way[j0];
+p[j0]=p[j1],j0=j1;
+}while(j0);
+}
+su.assign(n,0);
+for(int j=1;j<=n;++j)su[p[j]-1]=j-1;
+for(int i=0;i<n;++i)
+for(int j=0;j<n;++j)A[(size_t)i*n+j]=A[(size_t)i*n+j]-u[i+1]-v[j+1];
+}
+struct Ent{
+double r;
+int v,id;
+};
+struct Assign{
+vector<char>al;
+vector<double>A;
+vector<int>su;
+vector<vector<Ent>>row;
+}asg;
+double asgF=0;
+void buildAssign(double gain= -1){
+const int n=N+1;
+vector<char> &al=asg.al;
+vector<double> &A=asg.A;
+vector<int> &su=asg.su;
+al.assign((size_t)n*n,0),A.resize((size_t)n*n);
+for(int u=0;u<N;++u)
+for(int v=0;v<N;++v)
+al[(size_t)u*n+v]= !(u==v||anc[u][v]||(desc_[u][v]&&(anc[v]&desc_[u]).any())||
+max(tl[u],tl[v]-1)>min(tr[u],tr[v]-1));
+for(int v=0;v<N;++v)al[(size_t)N*n+v]=tl[v]==1,al[(size_t)v*n+N]=tr[v]==N;
+double G=0,mx=0,Q=QsumM/1000.0;
+for(int u=0;u<N;++u){
+int r=0;
+for(int v=0;v<N;++v)r=max(r,S(u,v));
+G+=r/1000.0,mx=max(mx,r/1000.0);
+}
+G-=mx;
+if(gain>=0)G=gain;
+for(int it=gain>=0;it<2;++it){
+const double lam=0.002*(Q+G);
+for(int x=0;x<n;++x)
+for(int y=0;y<n;++y)
+A[(size_t)x*n+y]=al[(size_t)x*n+y]? -(x<N&&y<N?S(x,y)-lam*R(x,y):0.0):1e9;
+hungarian(n,A,su);
+if(gain>=0)break;
+G=0;
+for(int x=0;x<N;++x)
+if(su[x]<N)G+=S(x,su[x])/1000.0;
+}
+asgF=1.0/(1000.0*(Q+G));
+}
+struct Beam{
+double kappa=CONS_KAPPA,op=CONS_OP*0.01;
+double w=CONS_W,wmax=CONS_WMAX;
+double tEnd=0;
+};
+vector<int>construct(const Beam&bs){
+if(asg.su.empty())buildAssign();
+const int n=N+1;
+const double fG=asgF;
+ll constC=0;
+for(int v=0;v<N;++v)constC+=L0*pin[v]+pout[v]*O[v];
+const vector<char> &al=asg.al;
+const vector<double> &A=asg.A;
+const vector<int> &su=asg.su;
+auto rc=[&](int x,int y){return A[(size_t)x*n+y];};
+vector<int>so(N),sr(N),eo(N),er(n),le(N),te(N);
+iota(so.begin(),so.end(),0),iota(eo.begin(),eo.end(),0);
+sort(so.begin(),so.end(),[](int a,int b){ll x=O[a]*pin[b],y=O[b]*pin[a];return x!=y?x<y:a<b;});
+sort(eo.begin(),eo.end(),edfBefore);
+for(int i=0;i<N;++i)er[eo[i]]=i,le[i]=tl[eo[i]],te[i]=tr[eo[i]];
+er[N]=N;
+vector<double>cv(N);
+vector<int>sp(n),se(n);
+vector<double>pIn(n,0),pOut(n,0);
+for(int y=0;y<n;++y){
+double a=1e18,b=1e18;
+for(int x=0;x<n;++x){
+if(y!=su[x]&&al[(size_t)x*n+y])a=min(a,rc(x,y));
+if(x!=su[y]&&al[(size_t)y*n+x])b=min(b,rc(y,x));
+}
+pIn[er[y]]=a<1e17?max(0.0,a):0,pOut[er[y]]=b<1e17?max(0.0,b):0;
+se[er[y]]=er[su[y]],sp[er[su[y]]]=er[y];
+}
+const double op=0.5*bs.op;
+for(int v=0;v<N;++v)cv[v]=op*pIn[v];
+const double cvm= *max_element(cv.begin(),cv.end());
+ll acc=0;
+const int NW=(N+63)>>6;
+vector<int>po(N+1),qo(N+1),sq,os(N),ps(N);
+vector<pair<int,uint64_t>>pm;
+vector<ll>oe(N),pe(N),dl(N);
+vector<vector<int>>rel(N+2);
+auto red=[](int u,int v){return(anc[v]&desc_[u]).any();};
+for(int i=0;i<N;++i){
+const int v=eo[i];
+uint64_t m[8]={};
+for(int u:preds[v])
+if(!red(u,v))m[er[u]>>6]|=1ULL<<(er[u]&63);
+for(int w=0;w<NW;++w)
+if(m[w])pm.push_back({w,m[w]});
+for(int s:succs[v])
+if(!red(v,s))sq.push_back(er[s]);
+po[i+1]=(int)pm.size(),qo[i+1]=(int)sq.size(),oe[i]=O[v],pe[i]=pin[v],rel[le[i]].push_back(i);
+}
+for(int i=0;i<N;++i)os[i]=(int)O[so[i]],ps[i]=(int)pin[so[i]],so[i]=er[so[i]],sr[so[i]]=i;
+mt19937_64 zr(12345);
+vector<uint64_t>zb(N),zl(N);
+for(int v=0;v<N;++v)zb[er[v]]=zr(),zl[er[v]]=zr();
+struct St{
+uint64_t ue[8],us[8];
+uint64_t av[8];
+int bO[8],bP[8];
+unsigned char nu[8];
+int last;
+double reg;
+ll lb;
+uint64_t h;
+double oi,oo;
+};
+struct Ch{
+double reg;
+ll lb;
+int v;
+double oi,oo;
+};
+struct Key{
+double sc;
+uint32_t t,i;
+};
+struct Act{
+Ent x;
+double q,z;
+};
+vector<Key>ks,k2;
+vector<int>kb,kc;
+St s0{};
+s0.last=N,s0.lb=constC;
+for(int i=0;i<N;++i){
+const uint64_t b=1ULL<<(i&63);
+s0.ue[i>>6]|=b,s0.us[i>>6]|=b,s0.bO[i>>6]+=os[i],s0.bP[i>>6]+=ps[i],++s0.nu[i>>6];
+if(po[i]==po[i+1]&&le[i]==1)s0.av[i>>6]|=b;
+}
+for(int v:so)s0.lb+=acc*pe[v],acc+=oe[v];
+{
+vector<int>rem(N);
+for(int v=0;v<N;++v)rem[v]=(int)preds[v].size();
+if(!edfComplete(1,vector<char>(N,0),rem,nullptr))return{};
+}
+const int W0=(int)min({bs.wmax,2.4e7/N,max(1.0,bs.w*250000.0/((double)N*N))});
+vector<uint32_t>tree;
+vector<size_t>lv(N+2,0);
+tree.reserve((size_t)W0*N);
+auto&row0=asg.row;
+if(row0.empty()){
+row0.resize(n);
+for(int L=0;L<n;++L){
+for(int i=0;i<N;++i)row0[L].push_back({rc(L<N?eo[L]:N,eo[i]),i,eo[i]});
+sort(row0[L].begin(),row0[L].end(),[](const Ent&a,const Ent&b){return a.r!=b.r?a.r<b.r:a.id<b.id;});
+}
+}
+vector<vector<Ent>>row=row0;
+vector<Act>act;
+vector<int>ra(n),rb(n),rx(n),rk(n,0);
+int Wb=W0;
+vector<St>beam{s0},nb;
+vector<Ch>ch;
+const double tb=elapsed();
+[[maybe_unused]]double done=0,rT=0,rP=0,lastP=0,tl0=tb;
+double use=1;
+const double kB=bs.kappa/(double)B*(1-1e-12);
+[[maybe_unused]]int wmin=W0,redos=0;
+int HBITS=4;
+while((1<<HBITS)<4*W0)++HBITS;
+vector<uint64_t>hk(1<<HBITS);
+vector<int>hs(1<<HBITS,0);
+int stamp=0;
+for(int k=1;k<=N;++k){
+#ifndef FIXED_ITERS
+const double t=elapsed();
+rT=0.95*rT+t-tl0,rP=0.95*rP+lastP,tl0=t;
+if(done>=8.0*W0||t-tb>0.05*(bs.tEnd-tb))
+Wb=(int)max(128.0,min((double)W0,(bs.tEnd-t)*rP/(rT*(N-k+1))));
+#endif
+const int nP=(int)beam.size();
+done+=nP,lastP=nP;
+uint64_t un[8]={},aa[8]={},is[8];
+fill(is,is+8,~0ULL);
+for(const St&s:beam)
+for(int w=0;w<8;++w)un[w]|=s.ue[w],aa[w]|=s.av[w],is[w]&=s.us[w];
+int iO[8],iP[8],nU=0;
+for(int w=0;w<NW;++w)nU+=__builtin_popcountll(un[w]);
+for(int i=0,aO=0,aP=0;i<N;++i){
+if(!(i&63))iO[i>>6]=aO,iP[i>>6]=aP;
+dl[so[i]]=(ll)os[i]*aP-(ll)ps[i]*aO;
+if(is[i>>6]>>(i&63)&1)aO+=os[i],aP+=ps[i];
+}
+act.clear();
+lv[k]=tree.size();
+const int step=k<N?max(1,nP/64):1;
+double mg=1.3,cut;
+again:
+cut=1e300,ch.clear(),ks.clear();
+for(int ph=0;ph<2;++ph){
+for(int pi=0;pi<nP;pi+=ph?1:step){
+if(ph&&pi%step==0)continue;
+const St&s=beam[pi];
+int e= -1;
+for(int w=0;w<NW&&e<0;++w)
+if(s.av[w])e=w*64+__builtin_ctzll(s.av[w]);
+if(e<0)continue;
+const int L=s.last;
+const double*rL= &A[(size_t)(L<N?eo[L]:N)*n];
+auto pl=[&](int a){return!(s.ue[a>>6]>>(a&63)&1);};
+const int y=se[L];
+const bool yu=y==N|| !pl(y);
+const double ooL=yu?s.oo:s.oo-pOut[L];
+const double sb=(s.reg+op*((yu?s.oi+pIn[y]:s.oi)+ooL))*fG+kB*(double)s.lb;
+const double lim=cut-sb+1e-9*(1+fabs(sb));
+Ent cd[CONS_K+2];
+int m=1,ts= -1;
+cd[0]={rL[eo[e]],e,eo[e]};
+if(te[e]>k){
+auto&rw=row[L];
+if(rk[L]!=k){
+rk[L]=k;
+auto out=[&](const Ent&x){return!(un[x.v>>6]>>(x.v&63)&1);};
+if((int)rw.size()*4>nU*5)rw.erase(remove_if(rw.begin(),rw.end(),out),rw.end());
+ra[L]=(int)act.size();
+int i=0;
+for(;i<(int)rw.size()&&(int)act.size()<ra[L]+20;++i)
+if(aa[rw[i].v>>6]>>(rw[i].v&63)&1)act.push_back({rw[i],0,0});
+rx[L]=i,rb[L]=(int)act.size();
+double z=i<(int)rw.size()?(rw[i].r-cvm)*fG:1e300;
+for(int j=rb[L]-1;j>=ra[L];--j){
+Act&a=act[j];
+a.q=(a.x.r-cv[a.x.v])*fG+kB*(double)dl[a.x.v],a.z=z=min(z,a.q);
+}
+}
+int c=0;
+const Act*a=act.data()+ra[L],*ae=act.data()+rb[L];
+for(;a<ae&&c<CONS_K&&a->z<=lim;++a){
+const int b=s.av[a->x.v>>6]>>(a->x.v&63)&1;
+cd[m]=a->x,m+=b&(a->q<=lim)&(a->x.v!=e),c+=b;
+}
+if(a==ae)
+for(int i=rx[L];i<(int)rw.size()&&c<CONS_K;++i)
+if(s.av[rw[i].v>>6]>>(rw[i].v&63)&1){
+++c;
+if(rw[i].v!=e)cd[m++]=rw[i];
+}
+}
+for(int j=0;j<m;++j){
+const int v=cd[j].v;
+Ch c;
+c.v=v,c.reg=s.reg+cd[j].r+(k==N?rc(cd[j].id,N):0.0);
+double oi=s.oi,oo=ooL;
+const int x=sp[v];
+if(x!=L){
+if(x==N||pl(x))oi-=pIn[v];
+else if(x!=v)oo+=pOut[x];
+}
+if(y!=v&&yu)oi+=pIn[y];
+if(k==N)oi=oo=0;
+c.oi=oi,c.oo=oo;
+const double g=(c.reg+op*(oi+oo))*fG;
+c.lb=s.lb+dl[v];
+if(g+kB*(double)c.lb>=cut)continue;
+if(v!=e){
+for(int w=0,q=k;ts<0;++w){
+if(w==NW)ts=N;
+else if(te[w*64]>=q+s.nu[w])q+=s.nu[w];
+else
+for(uint64_t x=s.ue[w];x;x&=x-1,++q){
+const int b=te[w*64+__builtin_ctzll(x)];
+if(b==q||b==N){ts=b;break;}
+}
+}
+if(te[v]>ts)continue;
+}
+const int q=sr[v],qw=q>>6;
+ll aO= -iO[qw],aP= -iP[qw];
+for(int w=0;w<qw;++w)aO+=s.bO[w],aP+=s.bP[w];
+for(uint64_t x=s.us[qw]& ~is[qw]&((1ULL<<(q&63))-1);x;x&=x-1)
+aO+=os[qw*64+__builtin_ctzll(x)],aP+=ps[qw*64+__builtin_ctzll(x)];
+c.lb+=oe[v]*aP-pe[v]*aO;
+if(c.lb>B)continue;
+const double sc=g+bs.kappa*(double)c.lb/(double)B;
+if(sc>=cut)continue;
+ks.push_back({sc,(uint32_t)pi<<9|cd[j].id,(uint32_t)ch.size()}),ch.push_back(c);
+}
+}
+const size_t q=(size_t)(Wb*use*mg*((nP-1)/step+1)/nP);
+if(!ph&&step>1&&q<ks.size()){
+nth_element(ks.begin(),ks.begin()+q,ks.end(),[](const Key&a,const Key&b){return a.sc<b.sc;});
+cut=nextafter(ks[q].sc,1e300);
+ks.erase(remove_if(ks.begin(),ks.end(),[&](const Key&x){return x.sc>=cut;}),ks.end());
+}
+}
+const int nk=(int)ks.size(),NB=nk/2+1;
+double ka=1e300,kz= -1e300;
+for(const Key&x:ks)ka=min(ka,x.sc),kz=max(kz,x.sc);
+const double kf=kz>ka?(NB-1)/(kz-ka):0;
+kb.resize(nk),k2.resize(nk),kc.assign(NB+1,0);
+for(int j=0;j<nk;++j)++kc[(kb[j]=min(NB-1,(int)((ks[j].sc-ka)*kf)))+1];
+for(int j=1;j<=NB;++j)kc[j]+=kc[j-1];
+for(int j=0;j<nk;++j)k2[kc[kb[j]]++]=ks[j];
+nb.clear(),++stamp;
+int i=0;
+for(int d=0,bk=0;i<nk&&(int)nb.size()<Wb;++i){
+if(i==d){
+while(d==i)d=kc[bk++];
+if(d-i>1)
+sort(k2.begin()+i,k2.begin()+d,[](const Key&a,const Key&b){return a.sc!=b.sc?a.sc<b.sc:a.t<b.t;});
+}
+const Ch&c=ch[k2[i].i];
+const St&p=beam[k2[i].t>>9];
+const int v=c.v,r=sr[v];
+const uint64_t key=(p.h^zb[v])^zl[v];
+size_t hi=(key*0x9E3779B97F4A7C15ULL)>>(64-HBITS);
+while(hs[hi]==stamp&&hk[hi]!=key)hi=(hi+1)&((1<<HBITS)-1);
+if(hs[hi]==stamp)continue;
+hs[hi]=stamp,hk[hi]=key;
+nb.push_back(p);
+St&t=nb.back();
+t.ue[v>>6]&= ~(1ULL<<(v&63)),t.av[v>>6]&= ~(1ULL<<(v&63)),--t.nu[v>>6];
+t.us[r>>6]&= ~(1ULL<<(r&63)),t.bO[r>>6]-=os[r],t.bP[r>>6]-=ps[r];
+auto ready=[&](int s){
+for(int j=po[s];j<po[s+1];++j)
+if(pm[j].second&t.ue[pm[j].first])return;
+t.av[s>>6]|=1ULL<<(s&63);
+};
+for(int j=qo[v];j<qo[v+1];++j)
+if(le[sq[j]]<=k)ready(sq[j]);
+for(int s:rel[k+1])ready(s);
+tree.push_back(k2[i].t);
+t.last=v,t.reg=c.reg,t.lb=c.lb,t.h^=zb[v],t.oi=c.oi,t.oo=c.oo;
+}
+if((int)nb.size()<Wb&&cut<1e300){
+++redos,mg*=2,tree.resize(lv[k]);
+goto again;
+}
+if(nb.empty())return{};
+use=max((double)i/(double)nb.size(),use*0.95);
+swap(beam,nb);
+}
+ld bestP= -1;
+vector<int>perm(N),best;
+for(int i=0;i<(int)beam.size();++i){
+for(int j=N,q=i;j>=1;--j){
+const uint32_t t=tree[lv[j]+q];
+perm[j-1]=t&511,q=t>>9;
+}
+Eval e=fullEval(perm);
+if(e.valid&&e.points>bestP)bestP=e.points,best=perm;
+}
+return best;
+}
+#ifndef PRICE
+#define PRICE 1
+#endif
+#if PRICE && !defined(__x86_64__)
+#undef PRICE
+#define PRICE 0
+#endif
+#if PRICE
+#ifndef PR_W
+#define PR_W 1024
+#endif
+#ifndef PR_WMAX
+#define PR_WMAX 65536
+#endif
+#ifndef PR_T
+#define PR_T 2.0
+#endif
+#ifndef PR_T0
+#define PR_T0 5.0
+#endif
+#ifndef PR_ITS
+#define PR_ITS 60
+#endif
+#ifndef PR_RP
+#define PR_RP 1
+#endif
+#ifndef PR_D
+#define PR_D 1
+#endif
+#ifndef PR_R
+#define PR_R 0
+#endif
+#ifndef PR_ETA
+#define PR_ETA 0.2
+#endif
+#ifndef PR_MU
+#define PR_MU 0.6
+#endif
+#ifndef PR_F
+#define PR_F 0.6
+#endif
+#ifndef PR_K
+#define PR_K 8
+#endif
+#define AVX __attribute__((target("avx2,fma")))
+AVX void gemv(const float*const*rows,int nr,const float*z,int m,float*out){
+int i=0;
+for(;i+8<=nr;i+=8){
+const float*const*r=rows+i;
+__m256 a0=_mm256_setzero_ps(),a1=a0,a2=a0,a3=a0,a4=a0,a5=a0,a6=a0,a7=a0;
+for(int j=0;j<m;j+=8){
+const __m256 x=_mm256_loadu_ps(z+j);
+a0=_mm256_fmadd_ps(x,_mm256_loadu_ps(r[0]+j),a0),a1=_mm256_fmadd_ps(x,_mm256_loadu_ps(r[1]+j),a1);
+a2=_mm256_fmadd_ps(x,_mm256_loadu_ps(r[2]+j),a2),a3=_mm256_fmadd_ps(x,_mm256_loadu_ps(r[3]+j),a3);
+a4=_mm256_fmadd_ps(x,_mm256_loadu_ps(r[4]+j),a4),a5=_mm256_fmadd_ps(x,_mm256_loadu_ps(r[5]+j),a5);
+a6=_mm256_fmadd_ps(x,_mm256_loadu_ps(r[6]+j),a6),a7=_mm256_fmadd_ps(x,_mm256_loadu_ps(r[7]+j),a7);
+}
+a0=_mm256_hadd_ps(_mm256_hadd_ps(a0,a1),_mm256_hadd_ps(a2,a3));
+a4=_mm256_hadd_ps(_mm256_hadd_ps(a4,a5),_mm256_hadd_ps(a6,a7));
+_mm256_storeu_ps(out+i,_mm256_add_ps(_mm256_permute2f128_ps(a0,a4,0x20),_mm256_permute2f128_ps(a0,a4,0x31)));
+}
+for(;i<nr;++i){
+__m256 a=_mm256_setzero_ps();
+for(int j=0;j<m;j+=8)a=_mm256_fmadd_ps(_mm256_loadu_ps(z+j),_mm256_loadu_ps(rows[i]+j),a);
+float t[8];
+_mm256_storeu_ps(t,a);
+out[i]=t[0]+t[1]+t[2]+t[3]+t[4]+t[5]+t[6]+t[7];
+}
+}
+AVX void gemvT(const float*const*rows,const float*y,int nr,int m,float*out){
+for(int j=0;j<m;j+=8)_mm256_storeu_ps(out+j,_mm256_setzero_ps());
+int i=0;
+for(;i+8<=nr;i+=8){
+const float*const*r=rows+i;
+const __m256 y0=_mm256_set1_ps(y[i]),y1=_mm256_set1_ps(y[i+1]),y2=_mm256_set1_ps(y[i+2]),y3=_mm256_set1_ps(y[i+3]);
+const __m256 y4=_mm256_set1_ps(y[i+4]),y5=_mm256_set1_ps(y[i+5]),y6=_mm256_set1_ps(y[i+6]),y7=_mm256_set1_ps(y[i+7]);
+for(int j=0;j<m;j+=8){
+__m256 a=_mm256_fmadd_ps(y0,_mm256_loadu_ps(r[0]+j),_mm256_loadu_ps(out+j));
+a=_mm256_fmadd_ps(y1,_mm256_loadu_ps(r[1]+j),a);
+a=_mm256_fmadd_ps(y2,_mm256_loadu_ps(r[2]+j),a);
+a=_mm256_fmadd_ps(y3,_mm256_loadu_ps(r[3]+j),a);
+a=_mm256_fmadd_ps(y4,_mm256_loadu_ps(r[4]+j),a);
+a=_mm256_fmadd_ps(y5,_mm256_loadu_ps(r[5]+j),a);
+a=_mm256_fmadd_ps(y6,_mm256_loadu_ps(r[6]+j),a);
+_mm256_storeu_ps(out+j,_mm256_fmadd_ps(y7,_mm256_loadu_ps(r[7]+j),a));
+}
+}
+for(;i<nr;++i){
+const __m256 x=_mm256_set1_ps(y[i]);
+for(int j=0;j<m;j+=8)_mm256_storeu_ps(out+j,_mm256_fmadd_ps(x,_mm256_loadu_ps(rows[i]+j),_mm256_loadu_ps(out+j)));
+}
+}
+AVX float maxOf(const float*a,int m){
+__m256 x=_mm256_set1_ps(-1e30f);
+for(int j=0;j<m;j+=8)x=_mm256_max_ps(x,_mm256_loadu_ps(a+j));
+float t[8];
+_mm256_storeu_ps(t,x);
+return*max_element(t,t+8);
+}
+AVX float scaleMax(float*a,const float*b,int m){
+if(b)
+for(int j=0;j<m;j+=8)_mm256_storeu_ps(a+j,_mm256_mul_ps(_mm256_loadu_ps(a+j),_mm256_loadu_ps(b+j)));
+const float x=maxOf(a,m);
+if(!(x>0))return 0;
+const __m256 s=_mm256_set1_ps(1/x);
+for(int j=0;j<m;j+=8)_mm256_storeu_ps(a+j,_mm256_mul_ps(_mm256_loadu_ps(a+j),s));
+return x;
+}
+AVX void nodeRow(const float*add,const float*c0,const float*c1,const float*c2,const int*lo,const int*hi,int k,float T,float P,int m,float*p){
+const __m256 none=_mm256_set1_ps(-1e30f);
+{
+const __m256 t=_mm256_set1_ps(T),q=_mm256_set1_ps(P);
+const __m256i kk=_mm256_set1_epi32(k);
+for(int j=0;j<m;j+=8){
+__m256 w=_mm256_fnmadd_ps(_mm256_loadu_ps(c2+j),q,_mm256_fnmadd_ps(_mm256_loadu_ps(c1+j),t,_mm256_loadu_ps(c0+j)));
+w=_mm256_add_ps(w,_mm256_loadu_ps(add+j));
+const __m256i bad=_mm256_or_si256(_mm256_cmpgt_epi32(_mm256_loadu_si256((const __m256i*)(lo+j)),kk),
+_mm256_cmpgt_epi32(kk,_mm256_loadu_si256((const __m256i*)(hi+j))));
+_mm256_storeu_ps(p+j,_mm256_blendv_ps(w,none,_mm256_castsi256_ps(bad)));
+}
+}
+const __m256 mx=_mm256_set1_ps(maxOf(p,m));
+for(int j=0;j<m;j+=8){
+const __m256 w=_mm256_loadu_ps(p+j);
+const __m256 x=_mm256_max_ps(_mm256_sub_ps(w,mx),_mm256_set1_ps(-69.f));
+const __m256 n=_mm256_round_ps(_mm256_mul_ps(x,_mm256_set1_ps(1.44269504f)),8);
+const __m256 r=_mm256_fnmadd_ps(n,_mm256_set1_ps(0.69314718f),x);
+__m256 y=_mm256_fmadd_ps(r,_mm256_set1_ps(0.0416667f),_mm256_set1_ps(0.1666667f));
+y=_mm256_fmadd_ps(y,r,_mm256_set1_ps(0.5f));
+y=_mm256_fmadd_ps(y,r,_mm256_set1_ps(1.f));
+y=_mm256_fmadd_ps(y,r,_mm256_set1_ps(1.f));
+const __m256i e=_mm256_slli_epi32(_mm256_add_epi32(_mm256_cvtps_epi32(n),_mm256_set1_epi32(127)),23);
+y=_mm256_mul_ps(y,_mm256_castsi256_ps(e));
+_mm256_storeu_ps(p+j,_mm256_and_ps(y,_mm256_cmp_ps(w,_mm256_set1_ps(-1e29f),_CMP_GT_OQ)));
+}
+}
+AVX void addVisits(const float*f,const float*b,int m,float*x){
+const __m256 g=_mm256_set1_ps(1e15f);
+__m256 a=_mm256_setzero_ps();
+for(int j=0;j<m;j+=8)
+a=_mm256_fmadd_ps(_mm256_mul_ps(_mm256_loadu_ps(f+j),g),_mm256_mul_ps(_mm256_loadu_ps(b+j),g),a);
+float t[8];
+_mm256_storeu_ps(t,a);
+const float s=t[0]+t[1]+t[2]+t[3]+t[4]+t[5]+t[6]+t[7];
+const __m256 q=_mm256_set1_ps(1e15f/max(s,1e-30f));
+for(int j=0;j<m;j+=8){
+const __m256 y=_mm256_mul_ps(_mm256_mul_ps(_mm256_loadu_ps(f+j),g),_mm256_mul_ps(_mm256_loadu_ps(b+j),q));
+_mm256_storeu_ps(x+j,_mm256_add_ps(_mm256_loadu_ps(x+j),y));
+}
+}
+struct Pricer{
+int k0=0,m=0,ld=0;
+double t=0,c=0;
+vector<double>rc,rs,re;
+vector<int>lo,hi;
+vector<double>O,pin,pi,Ts,Ps;
+vector<double>q,x,vis;
+vector<int>id;
+vector<float>K,Ks,nu,b,f;
+double sec=0,unit=0;
+void setT(double nt){
+t=nt,K.resize((size_t)N*N);
+for(size_t i=0;i<K.size();++i)K[i]=rc[i]>1e8?0.f:max(1e-30f,expf((float)(-max(0.0,rc[i])/t)));
+}
+void open(int k){
+k0=k,id.clear();
+for(int v=0;v<N;++v)
+if(x[v]>0||q[v]>0)id.push_back(v);
+m=(int)id.size(),ld=(m+7)& ~7;
+Ks.assign((size_t)m*ld,0);
+for(int i=0;i<m;++i)
+for(int j=0;j<m;++j)Ks[(size_t)i*ld+j]=K[(size_t)id[i]*N+id[j]];
+}
+bool pass(){
+const double t0=elapsed();
+const size_t sz=(size_t)(N+1)*ld;
+nu.resize(sz),b.assign(sz,0),f.assign(sz,0);
+vector<float>c0(ld),c1(ld),c2(ld),none(ld),as(ld),ae(ld),z(ld),out(ld+8);
+vector<int>l(ld,1<<20),h(ld,-1),act,ca(N+1,0),cb(N+1,0);
+vector<const float*>rows;
+for(int i=0;i<m;++i){
+const int v=id[i];
+if(x[v]>0)l[i]=lo[v],h[i]=hi[v];
+c0[i]=(float)((pi[v]-c*pin[v]*Ts[k0])/t),c1[i]=(float)(c*pin[v]/t),c2[i]=(float)(c*O[v]/t);
+as[i]=(float)(-rs[v]/t),ae[i]=(float)(-re[v]/t);
+}
+for(int k=k0+1;k<=N;++k)
+nodeRow(k==1?as.data():k==N?ae.data():none.data(),c0.data(),c1.data(),c2.data(),l.data(),h.data(),k,
+(float)(Ts[k-1]-Ts[k0]),(float)Ps[k],ld,&nu[(size_t)k*ld]);
+for(int i=0;i<m;++i)b[(size_t)N*ld+i]=1;
+for(int k=k0+1;k<=N;++k){
+int x=0,y=m;
+while(x<m&&(l[x]>k||h[x]<k))++x;
+while(y>x&&(l[y-1]>k||h[y-1]<k))--y;
+ca[k]=x& ~7,cb[k]=(y+7)& ~7;
+}
+auto allowed=[&](int k,int c){
+act.clear(),rows.clear();
+for(int i=0;i<m;++i)
+if(k==k0?q[id[i]]>0:l[i]<=k&&k<=h[i])act.push_back(i),rows.push_back(&Ks[(size_t)i*ld+c]);
+};
+for(int k=N-1;k>=max(1,k0);--k){
+float*bk= &b[(size_t)k*ld];
+copy(bk+ld,bk+2*ld,z.begin());
+if(!(scaleMax(z.data(),&nu[(size_t)(k+1)*ld],ld)>0))return false;
+const int c=ca[k+1];
+allowed(k,c);
+gemv(rows.data(),(int)rows.size(),&z[c],cb[k+1]-c,out.data());
+for(size_t i=0;i<act.size();++i)bk[act[i]]=out[i];
+if(!(scaleMax(bk,nullptr,ld)>0))return false;
+}
+vector<float>xs(ld);
+if(k0)
+for(int i=0;i<m;++i)f[(size_t)k0*ld+i]=(float)q[id[i]]/max(b[(size_t)k0*ld+i],1e-30f);
+if(k0&& !(scaleMax(&f[(size_t)k0*ld],nullptr,ld)>0))return false;
+for(int k=k0+1;k<=N;++k){
+float*fk= &f[(size_t)k*ld];
+if(k==1)copy(&nu[ld],&nu[2*ld],fk);
+else{
+const int c=ca[k];
+allowed(k-1,c);
+for(size_t i=0;i<act.size();++i)out[i]=fk[act[i]-ld];
+gemvT(rows.data(),out.data(),(int)rows.size(),cb[k]-c,fk+c);
+}
+if(!(scaleMax(fk,k==1?nullptr: &nu[(size_t)k*ld],ld)>0))return false;
+addVisits(fk,&b[(size_t)k*ld],ld,xs.data());
+}
+for(int i=0;i<m;++i)vis[id[i]]=xs[i];
+sec+=elapsed()-t0,unit+=(double)(N-k0)*m*ld;
+return true;
+}
+double step(vector<double> &d,double eta,double mu){
+double e=0;
+for(int v=0;v<N;++v)
+if(x[v]>0){
+e+=fabs(vis[v]-x[v]);
+d[v]=mu*d[v]-eta*t*max(-30.0,min(30.0,log(max(vis[v],1e-30)/x[v])));
+pi[v]+=d[v];
+}
+return e;
+}
+};
+vector<int>priced(double G,double w,double tEnd){
+[[maybe_unused]]const double t00=elapsed();
+buildAssign(G);
+const int n=N+1,NW=(N+63)>>6;
+Pricer P;
+vector<int>so(N),eo(N),er(N),le(N),te(N);
+iota(so.begin(),so.end(),0),iota(eo.begin(),eo.end(),0);
+sort(eo.begin(),eo.end(),edfBefore);
+for(int i=0;i<N;++i)er[eo[i]]=i,le[i]=tl[eo[i]],te[i]=tr[eo[i]];
+sort(so.begin(),so.end(),[&](int a,int b){ll x=O[eo[a]]*pin[eo[b]],y=O[eo[b]]*pin[eo[a]];return x!=y?x<y:a<b;});
+P.lo=le,P.hi=te,P.rc.resize((size_t)N*N),P.rs.resize(N),P.re.resize(N),P.O.resize(N),P.pin.resize(N);
+P.pi.assign(N,0),P.Ts.assign(N+1,0),P.Ps.assign(N+1,0),P.q.assign(N,0),P.x.assign(N,1),P.vis.assign(N,0);
+P.c=1/(asgF*(double)B);
+for(int i=0;i<N;++i){
+const int u=eo[i];
+P.rs[i]=max(0.0,asg.A[(size_t)N*n+u]),P.re[i]=max(0.0,asg.A[(size_t)u*n+N]),P.O[i]=(double)O[u],P.pin[i]=(double)pin[u];
+for(int j=0;j<N;++j)P.rc[(size_t)i*N+j]=max(0.0,asg.A[(size_t)u*n+eo[j]]);
+}
+auto reference=[&](int k){
+double a=0;
+vector<double>xo(N+2,0),yo(N+2,0);
+for(int v=0;v<N;++v)a+=P.O[v]*(1-P.x[v]);
+double pos=k;
+for(int v:so)
+for(double r=P.x[v];r>1e-9;){
+const int j=min(N,(int)floor(pos+1e-9)+1);
+const double y=j==N?r:min(r,max(1e-9,j-pos));
+xo[j]+=y*P.O[v],yo[j]+=y*P.pin[v],pos+=y,r-=y;
+}
+P.Ts[k]=a,P.Ps[N]=0;
+for(int j=k+1;j<=N;++j)P.Ts[j]=P.Ts[j-1]+xo[j];
+for(int j=N;j>k;--j)P.Ps[j-1]=P.Ps[j]+yo[j];
+};
+reference(0);
+for(int v=0;v<N;++v){
+double x=1e300;
+for(int k=le[v];k<=te[v];++k)x=min(x,P.c*(P.pin[v]*P.Ts[k-1]+P.O[v]*P.Ps[k]));
+P.pi[v]=x;
+}
+vector<double>d(N,0);
+[[maybe_unused]]double err=0;
+int its=PR_ITS;
+for(int it=0;;++it){
+const double t=PR_T*1000*pow(PR_T0,1-min(1.0,floor(8*it/(0.6*its))/8));
+if(t!=P.t)P.setT(t),P.open(0);
+if(!P.pass())return{};
+if(it>=its)break;
+#ifndef FIXED_ITERS
+if(!it)its=max(10,min(its,(int)(0.25*(tEnd-elapsed())/P.sec)));
+#endif
+err=P.step(d,0.1,0.8);
+}
+vector<int>po(N+1),qo(N+1),sq;
+vector<pair<int,uint64_t>>pm;
+vector<vector<int>>rel(N+2);
+auto red=[](int u,int v){return(anc[v]&desc_[u]).any();};
+for(int i=0;i<N;++i){
+const int v=eo[i];
+uint64_t mk[8]={};
+for(int u:preds[v])
+if(!red(u,v))mk[er[u]>>6]|=1ULL<<(er[u]&63);
+for(int a=0;a<NW;++a)
+if(mk[a])pm.push_back({a,mk[a]});
+for(int s:succs[v])
+if(!red(v,s))sq.push_back(er[s]);
+po[i+1]=(int)pm.size(),qo[i+1]=(int)sq.size(),rel[le[i]].push_back(i);
+}
+mt19937_64 zr(12345);
+vector<uint64_t>zb(N),zl(N);
+for(int v=0;v<N;++v)zb[v]=zr(),zl[v]=zr();
+struct St{
+uint64_t ue[8],av[8];
+unsigned char nu[8];
+int last;
+uint64_t h;
+double g,pu;
+};
+struct Key{
+double sc;
+uint32_t t;
+};
+struct Cd{
+double q;
+int v;
+};
+St s0{};
+s0.last=N;
+for(int i=0;i<N;++i){
+s0.ue[i>>6]|=1ULL<<(i&63),++s0.nu[i>>6],s0.g+=P.pi[i],s0.pu+=P.pin[i];
+if(po[i]==po[i+1]&&le[i]==1)s0.av[i>>6]|=1ULL<<(i&63);
+}
+#ifdef FIXED_ITERS
+const int W0=(int)min({(double)PR_WMAX,2.4e7/N,max(1.0,w*250000.0/((double)N*N))});
+#else
+const int W0=(int)min((double)PR_WMAX,2.4e7/N);
+(void)w;
+#endif
+vector<uint32_t>tree;
+vector<size_t>lv(N+2,0);
+tree.reserve((size_t)W0*N);
+int Wb=W0,HB_=4,stamp=0,rp=PR_RP;
+while((1<<HB_)<4*W0)++HB_;
+vector<uint64_t>hk(1<<HB_);
+vector<int>hs(1<<HB_,0),kb,kc,ra(n),rk(n,0);
+vector<St>beam{s0},nb;
+vector<Key>ks,k2;
+vector<Cd>act;
+vector<double>node(N),co(N);
+const double tb=elapsed();
+#ifndef FIXED_ITERS
+if(tb>tEnd-0.2)return{};
+#endif
+[[maybe_unused]]auto priceTime=[&](int k,int r){
+double s=0;
+for(int j=(k/r+1)*r;j<N-2;j+=r)s+=(PR_R+1)*P.sec/P.unit*(N-j)*(double)(N-j+30)*(N-j+30);
+return s;
+};
+[[maybe_unused]]double done=0,rT=0,rP=0,lastP=0,tl0=tb,sec0=P.sec;
+[[maybe_unused]]int wmin=W0,redos=0;
+double use=1;
+for(int k=1;k<=N;++k){
+#ifndef FIXED_ITERS
+const double t=elapsed()-P.sec+sec0;
+rT=0.95*rT+t-tl0,rP=0.95*rP+lastP,tl0=t;
+while(rp<N&&priceTime(k,rp)>PR_F*(tEnd-elapsed()))++rp;
+const double left=tEnd-elapsed()-priceTime(k,rp);
+if(done>=8.0*W0||elapsed()-tb>0.05*(tEnd-tb))Wb=(int)max(128.0,min((double)W0,left*rP/(rT*(N-k+1))));
+wmin=min(wmin,Wb);
+#endif
+const int nP=(int)beam.size();
+done+=nP,lastP=nP;
+uint64_t aa[8]={};
+double p0=1e300;
+for(const St&s:beam){
+for(int a=0;a<NW;++a)aa[a]|=s.av[a];
+p0=min(p0,s.pu);
+}
+p0-=1e-9;
+const double cT=P.c*P.Ts[k];
+for(int i=0;i<P.m;++i){
+const int v=P.id[i];
+const double h=k<N? -P.t*log(max(1e-37f,P.b[(size_t)k*P.ld+i])):P.re[v];
+co[v]=P.c*P.O[v],node[v]=h-P.pi[v]+cT*P.pin[v]+co[v]*(p0-P.pin[v])+(k==1?P.rs[v]:0);
+}
+act.clear(),lv[k]=tree.size();
+const int step=k<N?max(1,nP/64):1;
+double mg=1.3,cut;
+const int TOP=24;
+again:
+cut=1e300,ks.clear();
+for(int ph=0;ph<2;++ph){
+for(int pi=0;pi<nP;pi+=ph?1:step){
+if(ph&&pi%step==0)continue;
+const St&s=beam[pi];
+int e= -1;
+for(int a=0;a<NW&&e<0;++a)
+if(s.av[a])e=a*64+__builtin_ctzll(s.av[a]);
+if(e<0)continue;
+const int L=s.last;
+const double*rL=L<N? &P.rc[(size_t)L*N]:nullptr;
+const double base=s.g-cT*s.pu,lim=cut-base,dp=s.pu-p0;
+auto add=[&](double q,int v){
+const double sc=base+q+co[v]*dp;
+if(sc<cut)ks.push_back({sc,(uint32_t)pi<<9|v});
+};
+add((rL?rL[e]:0)+node[e],e);
+if(te[e]<=k)continue;
+if(rk[L]!=k){
+rk[L]=k,ra[L]=(int)act.size();
+for(int a=0;a<NW;++a)
+for(uint64_t y=aa[a];y;y&=y-1){
+const int v=a*64+__builtin_ctzll(y);
+act.push_back({(rL?rL[v]:0)+node[v],v});
+}
+auto lt=[](const Cd&a,const Cd&b){return a.q!=b.q?a.q<b.q:a.v<b.v;};
+if((int)act.size()>ra[L]+TOP)nth_element(act.begin()+ra[L],act.begin()+ra[L]+TOP,act.end(),lt),act.resize(ra[L]+TOP);
+sort(act.begin()+ra[L],act.end(),lt);
+act.push_back({1e300,-1});
+}
+int ts= -1;
+const Cd*a= &act[ra[L]];
+for(int c=0;c<PR_K&&a->v>=0&&a->q<lim;++a){
+const int v=a->v;
+if(!(s.av[v>>6]>>(v&63)&1))continue;
+++c;
+if(v==e)continue;
+for(int y=0,q=k;ts<0;++y){
+if(y==NW)ts=N;
+else if(te[y*64]>=q+s.nu[y])q+=s.nu[y];
+else
+for(uint64_t z=s.ue[y];z;z&=z-1,++q){
+const int b=te[y*64+__builtin_ctzll(z)];
+if(b==q||b==N){ts=b;break;}
+}
+}
+if(te[v]<=ts)add(a->q,v);
+}
+}
+const size_t q=(size_t)(Wb*use*mg*((nP-1)/step+1)/nP);
+if(!ph&&step>1&&q<ks.size()){
+nth_element(ks.begin(),ks.begin()+q,ks.end(),[](const Key&a,const Key&b){return a.sc<b.sc;});
+cut=nextafter(ks[q].sc,1e300);
+ks.erase(remove_if(ks.begin(),ks.end(),[&](const Key&x){return x.sc>=cut;}),ks.end());
+}
+}
+const int nk=(int)ks.size(),NB=nk/2+1;
+double ka=1e300,kz= -1e300;
+for(const Key&x:ks)ka=min(ka,x.sc),kz=max(kz,x.sc);
+const double kf=kz>ka?(NB-1)/(kz-ka):0;
+kb.resize(nk),k2.resize(nk),kc.assign(NB+1,0);
+for(int j=0;j<nk;++j)++kc[(kb[j]=min(NB-1,(int)((ks[j].sc-ka)*kf)))+1];
+for(int j=1;j<=NB;++j)kc[j]+=kc[j-1];
+for(int j=0;j<nk;++j)k2[kc[kb[j]]++]=ks[j];
+nb.clear(),++stamp;
+int i=0;
+for(int x=0,bk=0;i<nk&&(int)nb.size()<Wb;++i){
+if(i==x){
+while(x==i)x=kc[bk++];
+if(x-i>1)
+sort(k2.begin()+i,k2.begin()+x,[](const Key&a,const Key&b){return a.sc!=b.sc?a.sc<b.sc:a.t<b.t;});
+}
+const St&p=beam[k2[i].t>>9];
+const int v=k2[i].t&511;
+const uint64_t key=(p.h^zb[v])^zl[v];
+size_t hi=(key*0x9E3779B97F4A7C15ULL)>>(64-HB_);
+while(hs[hi]==stamp&&hk[hi]!=key)hi=(hi+1)&((1<<HB_)-1);
+if(hs[hi]==stamp)continue;
+hs[hi]=stamp,hk[hi]=key;
+nb.push_back(p);
+St&t=nb.back();
+t.ue[v>>6]&= ~(1ULL<<(v&63)),t.av[v>>6]&= ~(1ULL<<(v&63)),--t.nu[v>>6];
+auto ready=[&](int s){
+for(int j=po[s];j<po[s+1];++j)
+if(pm[j].second&t.ue[pm[j].first])return;
+t.av[s>>6]|=1ULL<<(s&63);
+};
+for(int j=qo[v];j<qo[v+1];++j)
+if(le[sq[j]]<=k)ready(sq[j]);
+for(int s:rel[k+1])ready(s);
+t.pu-=P.pin[v],t.h^=zb[v],t.last=v;
+t.g+=(p.last<N?P.rc[(size_t)p.last*N+v]:P.rs[v])+P.c*P.O[v]*t.pu-P.pi[v]+(k==N?P.re[v]:0);
+tree.push_back((k2[i].t>>9)<<9|eo[v]);
+}
+if((int)nb.size()<Wb&&cut<1e300){
+++redos,mg*=2,tree.resize(lv[k]);
+goto again;
+}
+if(nb.empty())return{};
+use=max((double)i/(double)nb.size(),use*0.95);
+swap(beam,nb);
+if(k%rp||k>=N-2)continue;
+const int z=(int)beam.size(),st=max(1,z/2048);
+const vector<double>old=P.pi;
+if(PR_D)P.step(d,PR_ETA,PR_MU);
+fill(P.q.begin(),P.q.end(),0),fill(P.x.begin(),P.x.end(),0);
+double ns=0;
+for(int j=0;j<z;j+=st,++ns){
+++P.q[beam[j].last];
+for(int a=0;a<NW;++a)
+for(uint64_t y=beam[j].ue[a];y;y&=y-1)++P.x[a*64+__builtin_ctzll(y)];
+}
+uint64_t un[8]={};
+for(const St&s:beam)
+for(int a=0;a<NW;++a)un[a]|=s.ue[a];
+for(int v=0;v<N;++v)P.q[v]/=ns,P.x[v]=un[v>>6]>>(v&63)&1?max(P.x[v],0.5)/ns:0;
+for(const St&s:beam)P.q[s.last]=max(P.q[s.last],0.1/ns);
+reference(k);
+P.open(k);
+for(int r=0;;++r){
+if(!P.pass())return{};
+if(r==PR_R)break;
+P.step(d,PR_ETA,PR_MU);
+}
+double tab[64][256];
+for(int a=0;a<NW*8;++a){
+tab[a][0]=0;
+for(int y=1;y<256;++y){
+const int v=a*8+__builtin_ctz(y);
+tab[a][y]=tab[a][y&(y-1)]+(v<N?P.pi[v]-old[v]:0);
+}
+}
+for(St&s:beam)
+for(int a=0;a<NW*8;++a)s.g+=tab[a][s.ue[a>>3]>>(a&7)*8&255];
+}
+ld bestP= -1;
+vector<int>perm(N),best;
+for(int i=0;i<(int)beam.size();++i){
+for(int j=N,q=i;j>=1;--j){
+const uint32_t t=tree[lv[j]+q];
+perm[j-1]=t&511,q=t>>9;
+}
+const Eval e=fullEval(perm);
+if(e.valid&&e.points>bestP)bestP=e.points,best=perm;
+}
+return best;
+}
+#endif
+#endif
+struct Anneal{
+double stop=TLIM;
+double tm=1;
+bool restarts=true;
+ll iters=0;
+};
+vector<int>anneal(const vector<int> &start,const Anneal&as){
+if(N<2||elapsed()>=as.stop)return start;
+SAState cur;
+cur.initSA(start);
+if(cur.cost>B|| !fullEval(start).valid)return start;
+checkSA(cur,"start");
+#ifndef SA_SEED
+#define SA_SEED 0x9E3779B97F4A7C15ULL
+#endif
+FastRng R(SA_SEED);
+if(TGT_PCT>0)buildCandidates((double)(QsumM+cur.Gm)*1e-3);
+setMoveMix();
+#if HB
+SRt.resize((size_t)N*N);
+for(int a=0;a<N;++a)
+for(int b=0;b<N;++b)SRt[(size_t)b*N+a]=SRm[(size_t)a*N+b];
+vector<double>hdf(2*HB_W+2);
+vector<int>hix(2*HB_W+2);
+double hbAcc=0;
+HBF F(QsumM+cur.Gm);
+long long nextChk=0;
+#endif
+vector<double>samp;
+samp.reserve(4000);
+long long calValid=0;
+for(int t=0;t<40000&&(int)samp.size()<4000;++t){
+Move m;
+sampleAny(R,m,cur);
+ll dC,dG,dE;
+if(m.isSwap){
+dC=cur.swapDelta(m.i,m.k);
+if(cur.cost+dC>B|| !cur.swapValid(m.i,m.k))continue;
+cur.swapDeltaGE(m.i,m.k,dG,dE);
+}
+else{
+dC=cur.delta(m.i,m.j,m.k);
+if(cur.cost+dC>B|| !cur.valid(m.i,m.j,m.k))continue;
+cur.deltaGE(m.i,m.j,m.k,dG,dE);
+}
+++calValid;
+double df=fabs(deltaF(QsumM+cur.Gm,dG,dE,dC));
+if(df>0&&df<1e3)samp.push_back(df);
+}
+if(calValid==0)return start;
+double T0=1e-3;
+if(!samp.empty()){
+nth_element(samp.begin(),samp.begin()+samp.size()/2,samp.end());
+T0=samp[samp.size()/2]*T0MUL;
+}
+T0*=as.tm;
+const double T_END=T0*TENDR;
+checkSA(cur,"calibration");
+double curF=fOf(cur.Gm,cur.Em,cur.cost);
+double bestF=curF;
+[[maybe_unused]]const double startF=curF;
+vector<int>best=cur.perm;
+const double tStart=elapsed();
+#if POLISH
+const double saStop=as.stop-POLISH_RES;
+#else
+const double saStop=as.stop;
+#endif
+[[maybe_unused]]const double span=max(1e-9,saStop-tStart);
+double T=T0,Tend=T_END;
+#if CONS_SW
+bool sw=false;
+double consF= -1e18;
+if(!consOrd.empty()){
+SAState c;
+c.initSA(consOrd);
+consF=fOf(c.Gm,c.Em,c.cost);
+}
+#else
+const bool sw=false;
+#endif
+long long iters=0,accepted=0,improvedBest=0,budgetRej=0,validRej=0;
+const long long RESYNC=1<<20;
+long long nextResync=RESYNC;
+double frac=0,runStart=0,runBestF=curF,lastImp=0,Trun0=T0;
+[[maybe_unused]]int restarts=0;
+auto accept=[&](){
+++accepted;
+curF=fOf(cur.Gm,cur.Em,cur.cost);
+if(curF>runBestF)runBestF=curF,lastImp=frac;
+if(curF>bestF){
+bestF=curF;
+best=cur.perm;
+++improvedBest;
+}
+if(accepted>=nextResync){
+nextResync+=RESYNC;
+cur.cost=costOf(cur.perm);
+cur.recomputeGE();
+curF=fOf(cur.Gm,cur.Em,cur.cost);
+}
+};
+while(true){
+#if HB
+if(iters>=nextChk){
+nextChk=iters+256;
+#else
+if((iters&255)==0){
+#endif
+#ifdef FIXED_ITERS
+if(iters>=as.iters)break;
+frac=(double)iters/(double)as.iters;
+#else
+double now=elapsed();
+if(now>=saStop)break;
+frac=(now-tStart)/span;
+#endif
+#if CONS_SW
+if(!sw&&frac>=CONS_SWF&&consF>bestF){
+cur.initSA(consOrd),sw=true;
+checkSA(cur,"switch");
+curF=bestF=runBestF=consF,best=cur.perm,++improvedBest;
+runStart=lastImp=frac,Trun0=T0*CONS_TM,Tend=T_END*CONS_TM;
+}
+#endif
+if(!sw&&as.restarts&&RS_STAG>0&&frac-lastImp>RS_STAG&&1-frac>RS_MINLEFT){
+if(RS_MODE==0)cur.initSA(start);
+else cur.initSA(best),randomWalk(cur,R,RS_KICK);
+checkSA(cur,"restart");
+curF=fOf(cur.Gm,cur.Em,cur.cost);
+if(curF>bestF)bestF=curF,best=cur.perm,++improvedBest;
+runBestF=curF,runStart=lastImp=frac,Trun0=T0*RS_T;
+++restarts;
+}
+T=Trun0*pow(Tend/Trun0,(frac-runStart)/(1-runStart));
+}
+++iters;
+Move m;
+sampleAny(R,m,cur);
+#if HB
+if(m.hb){
+if(F.qg!=QsumM+cur.Gm)F=HBF(QsumM+cur.Gm);
+int c=0,n=0;
+if(m.hb&1)n+=sweepR<false>(cur,m.xi,m.xe,F,hdf.data(),hix.data(),c);
+if(m.hb&2)n+=sweepL<false>(cur,m.xi-1,m.xe,F,hdf.data(),hix.data(),c);
+hbAcc+=HB_C0+n*HB_C1-1;
+const long long add=(long long)hbAcc;
+iters+=add,hbAcc-=(double)add;
+double mx=0;
+for(int t=0;t<c;++t)mx=max(mx,hdf[t]);
+#ifndef EXACTMATH
+const double iS=ExpTable::SCALE/T;
+auto wt=[&](double z){
+const double v=min(z*iS,(double)ExpTable::SZ);
+const int q=(int)v;
+return EXPT.t[q]+(v-q)*(EXPT.t[q+1]-EXPT.t[q]);
+};
+#else
+auto wt=[&](double z){return exp(-min(z/T,30.0));};
+#endif
+double tot=wt(mx);
+for(int t=0;t<c;++t)tot+=hdf[t]=wt(mx-hdf[t]);
+double u=(double)m.ru*0x1p-32*tot;
+int pick=0;
+for(;pick<c;++pick)
+if((u-=hdf[pick])<0)break;
+if(pick==c){
+continue;
+}
+const int v=hix[pick];
+const int i=v>m.xe?m.xi:v,j=v>m.xe?m.xe:m.xi-1,k=v>m.xe?v:m.xe;
+const ll dC=cur.delta(i,j,k);
+ll dG,dE;
+cur.deltaGE(i,j,k,dG,dE);
+cur.apply(i,j,k,dC);
+cur.Gm+=dG,cur.Em+=dE;
+accept();
+continue;
+}
+#endif
+const ll dC=m.isSwap?cur.swapDelta(m.i,m.k):cur.delta(m.i,m.j,m.k);
+if(cur.cost+dC>B){
+++budgetRej;
+continue;
+}
+ll dG,dE;
+if(m.isSwap)cur.swapDeltaGE(m.i,m.k,dG,dE);
+else cur.deltaGE(m.i,m.j,m.k,dG,dE);
+double df=deltaF(QsumM+cur.Gm,dG,dE,dC);
+if(df<0){
+if(df< -30*T)continue;
+#ifndef EXACTMATH
+if((double)m.ru*0x1p-32>=fastExpNeg(-df/T))continue;
+#else
+if((double)m.ru*0x1p-32>=exp(df/T))continue;
+#endif
+}
+if(m.isSwap? !cur.swapValid(m.i,m.k): !cur.valid(m.i,m.j,m.k)){
+++validRej;
+continue;
+}
+if(m.isSwap)cur.applySwap(m.i,m.k,dC);
+else cur.apply(m.i,m.j,m.k,dC);
+cur.Gm+=dG,cur.Em+=dE;
+accept();
+}
+checkSA(cur,"end");
+#if POLISH
+if(N>=3&&candK>0){
+if(POLISH_REBUILD){
+SAState b;
+b.initSA(best);
+buildCandidates((double)(QsumM+b.Gm)*1e-3);
+}
+#ifdef FIXED_ITERS
+best=polishOrder(best,elapsed()+TIME_LIMIT);
+#else
+best=polishOrder(best,as.stop);
+#endif
+}
+#endif
+return best;
+}
+int main(int argc,char**argv){
+readInput();
+if(argc>=2){
+ifstream f(argv[1]);
+vector<int>perm;
+ll x;
+while(f>>x)perm.push_back((int)x-1);
+printEval(fullEval(perm),cerr);
+return 0;
+}
+vector<int>init=buildInitial(),out=init;
+Eval eInit=fullEval(init),eOut=eInit;
+auto take=[&](const vector<int> &p,[[maybe_unused]]const char*name){
+Eval e=fullEval(p);
+const bool better=e.valid&&(!eOut.valid||e.points>eOut.points);
+if(better)out=p,eOut=e;
+return e;
+};
+Anneal full;
+#ifdef FIXED_ITERS
+full.iters=FIXED_ITERS;
+#endif
+#if CONS
+auto polished=[&](const vector<int> &p,double stop){
+#if POLISH
+if(p.empty())return p;
+if(!candK)buildCandidates((double)(QsumM+fullEval(p).Gm)*1e-3);
+#ifdef FIXED_ITERS
+return polishOrder(p,elapsed()+TIME_LIMIT);
+#else
+return polishOrder(p,stop);
+#endif
+#else
+return p;
+#endif
+};
+bool con=M>0;
+for(int v=0;v<N;++v)con|=lo[v]!=1||hi[v]!=N;
+if(N>=3&&con&&tightOk&&elapsed()<TIME_LIMIT/2){
+setSmithKeys(0);
+Beam bs;
+auto build=[&](double w,double t){
+bs.w=w,bs.tEnd=t;
+vector<int>p=construct(bs);
+const Eval e=fullEval(p);
+if(e.valid&&(consOrd.empty()||e.points>fullEval(consOrd).points))consOrd=p;
+};
+build(TTW?TTW_W:CONS_W,elapsed()+(TTW?0.25:CONS_T));
+if(TTW&&consOrd.empty())build(CONS_W,elapsed()+CONS_T);
+if(TTW&&eInit.valid&& !consOrd.empty()){
+const Eval eC=take(polished(consOrd,elapsed()+POLISH_RES),"narrow beam");
+Anneal sh;
+#ifdef FIXED_ITERS
+sh.iters=(ll)(FIXED_ITERS*TTW_T/4.0)/256*256,full.iters-=sh.iters;
+#endif
+sh.stop=elapsed()+TTW_T,sh.restarts=false;
+vector<int>keep;
+swap(keep,consOrd);
+const Eval eS=take(anneal(init,sh),"short SA");
+swap(keep,consOrd);
+const double lead=(double)(logl(eC.points)-logl(eS.points));
+if(lead>TTW_HI){
+bs.wmax=max(bs.wmax,65536.0);
+bool ok=false;
+#if PRICE
+if(__builtin_cpu_supports("avx2")&&__builtin_cpu_supports("fma")){
+const Assign a=asg;
+const double g=asgF;
+vector<int>p=priced((double)eOut.Gm/1000.0,PR_W,TIME_LIMIT-TTW_L);
+const Eval e=fullEval(p);
+if(e.valid&&e.points>fullEval(consOrd).points)consOrd=p,ok=true;
+asg=a,asgF=g;
+}
+#endif
+if(!ok)build(TTW_WMAX,TIME_LIMIT-TTW_L);
+full.tm=TTW_TM,full.restarts=false,init=fullEval(consOrd).points>eOut.points?consOrd:out;
+#ifdef FIXED_ITERS
+full.iters=(ll)(FIXED_ITERS*TTW_L/4.0)/256*256;
+#endif
+}
+}
+if(!consOrd.empty())full.stop-=POLISH_RES;
+}
+#endif
+if(fullEval(init).valid)take(anneal(init,full),"SA");
+#if CONS
+if(!consOrd.empty())take(polished(consOrd,TIME_LIMIT),"construction");
+#endif
+printOrder(out);
+}
