@@ -28,6 +28,7 @@ python tools/make_tests.py                 # (re)generate tests/tune and tests/h
 python tools/gen.py --family mixed --n 300 --seed 7 > tests/X.in
 python tools/bench.py                       # bin/main.exe on tests/tune (--set holdout|plant, or explicit files; gap% when X.ans exists)
 python tools/bench.py --ab bin/main_best.exe --pin 0,2,4,6   # timed A/B, pinned to the 4 fast Zen 5 cores (F-18)
+python tools/iab.py out.json base=bin/a.exe cand=bin/b.exe --files "tests/cw/*.in" --reps 2   # interleaved timed A/B on fast and slow cores; prefer it to bench.py --ab (F-46)
 python tools/sweep.py base="" v1="-DFOO=1" --seeds 2   # deterministic parallel screen (FIXED_ITERS, 22 threads, IM-28); --set plant adds gap% rows
 python tools/speed.py bin/fx_old.exe bin/fx_new.exe     # time FIXED_ITERS builds, flag output diffs (IM-27)
 g++ -O2 -std=c++17 -DTLIM=45 main.cpp -o bin/main_long45.exe   # long-run reference (bench with --timeout 70)

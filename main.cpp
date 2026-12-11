@@ -1283,7 +1283,10 @@ vector<int> polishOrder(const vector<int> &start, double deadline) {
 #define TTW_HI 0.005  // ln(construction / short SA) above it: the wide beam gets the time; else the SA
 #endif
 #ifndef TTW_L
-#define TTW_L 0.5  // s: low-T SA and polish after the wide beam
+#define TTW_L 0.3  // s: low-T SA and polish after the wide beam
+#endif
+#ifndef TTW_TM
+#define TTW_TM 0.03  // its temperature factor (13g: colder than CONS_TM)
 #endif
 #ifndef TTW_WMAX
 #define TTW_WMAX 32768  // width cap of the wide beam (at N = 500, as CONS_W)
@@ -2105,7 +2108,7 @@ int main(int argc, char **argv) {
             if (lead > TTW_HI) {
                 bs.wmax = max(bs.wmax, 65536.0);
                 build(TTW_WMAX, TIME_LIMIT - TTW_L);
-                full.tm = CONS_TM, full.restarts = false, init = consOrd;
+                full.tm = TTW_TM, full.restarts = false, init = consOrd;
 #ifdef FIXED_ITERS
                 full.iters = (ll)(FIXED_ITERS * TTW_L / 4.0) / 256 * 256;
 #endif
