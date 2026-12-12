@@ -2451,12 +2451,12 @@ vector<int> priced(double G, double w, double tEnd) {
         }
         for (int v = 0; v < N; ++v) svx = max(svx, sv[v]);
     }
-    auto plw = [](const St &s, const vector<QE> &e) {  // weight of the entries whose agent is placed
+    auto plw = [](const St &s, const QE *x, const QE *e) {  // weight of the entries whose agent is placed
         ll a = 0;
-        for (const QE &x : e) a += x.w & -(int)(~s.ue[x.u >> 6] >> (x.u & 63) & 1);
+        for (; x != e; ++x) a += x->w & -(int)(~s.ue[x->u >> 6] >> (x->u & 63) & 1);
         return a;
     };
-    auto aOf = [&](const St &s) { return s.last < N ? cl[s.last] - plw(s, rq[s.last]) : 0LL; };
+    auto aOf = [&](const St &s) { return s.last < N ? cl[s.last] - plw(s, rq[s.last].data(), rq[s.last].data() + rq[s.last].size()) : 0LL; };
 #ifdef LOCAL
 #ifdef PR_CHK
     auto phiOf = [&](const St &s) {  // from scratch
@@ -2502,9 +2502,19 @@ vector<int> priced(double G, double w, double tEnd) {
     vector<float> node(NS), avail(NS), gap(n, 8000.f);
     vector<double> co(N), dv(N), sum(W0 + 1);
     vector<int> lc(n), sm(W0 + 1, 0);  // states by last agent; sm: level at which sum was set
-    uint64_t un[8] = {}, aa[8] = {};  // over the beam: ∪ ue, ∪ av
-    double p0 = s0.pu;                // least pu
-    for (int a = 0; a < 8; ++a) aa[a] = s0.av[a];
+    uint64_t un[8] = {}, aa[8] = {}, ia[8];  // over the beam: ∪ ue, ∪ av, ∩ ue
+    double p0 = s0.pu;                       // least pu
+    for (int a = 0; a < 8; ++a) aa[a] = s0.av[a], un[a] = ia[a] = s0.ue[a];
+    // Orphan sums per level (13t): of mq[v], the entries whose agent is placed in every state of the beam add mb[v] to plw; those
+    // unplaced in every state add 0; the others, mc[mo[v] .. mo[v + 1]), are tested per state.
+    vector<QE> mc;
+    vector<int> mo(N + 1, 0);
+    vector<ll> mb(N, 0);
+    static const auto pc8 = [] {  // bits set per byte
+        array<unsigned char, 256> c{};
+        for (int y = 1; y < 256; ++y) c[y] = (unsigned char)(c[y >> 1] + (y & 1));
+        return c;
+    }();
     const double tb = elapsed();
 #ifndef FIXED_ITERS
     if (tb > tEnd - 0.2) return {};
@@ -2558,6 +2568,19 @@ vector<int> priced(double G, double w, double tEnd) {
             co[v] = P.c * P.O[v], node[v] = (float)(h - pe[v] + cT * P.pin[v] + co[v] * (p0 - P.pin[v]) + (k == 1 ? P.rs[v] : 0)), avail[v] += node[v];
         }
         act.clear(), lv[k] = tree.size();
+        if (qOn) {
+            mc.clear();
+            for (int v = 0; v < N; ++v) {
+                mb[v] = 0;
+                if (un[v >> 6] >> (v & 63) & 1)
+                    for (const QE &x : mq[v]) {
+                        const int w = x.u >> 6, b = x.u & 63;
+                        if (!(un[w] >> b & 1)) mb[v] += x.w;
+                        else if (!(ia[w] >> b & 1)) mc.push_back(x);
+                    }
+                mo[v + 1] = (int)mc.size();
+            }
+        }
         // As in construct(): phase 0 expands a sample of the parents to set the cut on the children's scores.
         const int step = k < N ? max(1, nP / 64) : 1;
         double mg = 1.3, cut;
@@ -2582,7 +2605,7 @@ vector<int> priced(double G, double w, double tEnd) {
                     ll dq = 0;
                     if (qOn) {
                         if (sc + (double)(AL - sv[v]) * (1 / 256.0) >= cut) return;  // the change is at least AL − sv[v]
-                        dq = AL + cv[v] - plw(s, mq[v]), sc += (double)dq * (1 / 256.0);
+                        dq = AL + cv[v] - mb[v] - plw(s, mc.data() + mo[v], mc.data() + mo[v + 1]), sc += (double)dq * (1 / 256.0);
                     }
                     if (sc < cut) ks.push_back({sc, s.h ^ zb[v] ^ zl[v], (uint32_t)pi << 9 | v, (int)dq});
                 };
@@ -2603,24 +2626,35 @@ vector<int> priced(double G, double w, double tEnd) {
                     sort(p, p + m, lt);
                     p[m] = {1e30f, -1}, act.resize(ra[L] + m + 1);
                 }
-                int ts = -1;
+                // Feasible iff tr[v] ≤ T*, the first deadline b ≥ k with #{unplaced: tr ≤ b} = b − k + 1 (construct()). The scan is
+                // lazy (13t): no agent before position sp is tight, so T* ≥ te[sp] (te rises with the EDF rank); it stops there once
+                // te[sp] ≥ te[v]. sq = k + the unplaced agents before sp; ts = T* once known. Whole words, then bytes, are skipped
+                // when their least deadline is past every position they could take.
+                int ts = -1, sp = 0, sq = k;
+                auto feas = [&](int v) {
+                    const int tv = te[v];
+                    while (ts < 0) {
+                        if (sp >= N) { ts = N; break; }
+                        if (te[sp] >= tv) return true;
+                        const int y = sp >> 6;
+                        if (!(sp & 63) && te[sp] >= sq + s.nu[y]) { sq += s.nu[y], sp += 64; continue; }
+                        const unsigned z0 = (unsigned)(s.ue[y] >> (sp & 63)) & 255;
+                        if (te[sp] >= sq + pc8[z0]) { sq += pc8[z0], sp += 8; continue; }
+                        for (unsigned z = z0; z; z &= z - 1, ++sq) {
+                            const int b = te[sp + __builtin_ctz(z)];
+                            if (b == sq || b == N) { ts = b; break; }
+                        }
+                        sp += 8;
+                    }
+                    return tv <= ts;
+                };
                 const Cd *a = &act[ra[L]];
                 for (int c = 0; c < PR_K && a->q < lim && a->v >= 0; ++a) {
                     const int v = a->v;
                     if (!(s.av[v >> 6] >> (v & 63) & 1)) continue;
                     ++c;
                     if (v == e) continue;
-                    // Feasible iff tr[v] ≤ T*, the first deadline b ≥ k with #{unplaced: tr ≤ b} = b − k + 1 (construct()).
-                    for (int y = 0, q = k; ts < 0; ++y) {
-                        if (y == NW) ts = N;
-                        else if (te[y * 64] >= q + s.nu[y]) q += s.nu[y];
-                        else
-                            for (uint64_t z = s.ue[y]; z; z &= z - 1, ++q) {
-                                const int b = te[y * 64 + __builtin_ctzll(z)];
-                                if (b == q || b == N) { ts = b; break; }
-                            }
-                    }
-                    if (te[v] <= ts) add(a->q, v);
+                    if (feas(v)) add(a->q, v);
                 }
             }
             const size_t q = (size_t)(Wb * use * mg * ((nP - 1) / step + 1) / nP);
@@ -2655,7 +2689,7 @@ vector<int> priced(double G, double w, double tEnd) {
             goto again;
         }
         // The new beam, in the order of its parents.
-        nb.clear(), fill(un, un + 8, 0), fill(aa, aa + 8, 0), fill(lc.begin(), lc.end(), 0), p0 = 1e300;
+        nb.clear(), fill(un, un + 8, 0), fill(aa, aa + 8, 0), fill(ia, ia + 8, ~0ULL), fill(lc.begin(), lc.end(), 0), p0 = 1e300;
         for (int j = 0; j < nk; ++j) {
             if (!ok[j]) continue;
             const St &p = beam[ks[j].t >> 9];
@@ -2674,7 +2708,7 @@ vector<int> priced(double G, double w, double tEnd) {
             t.ph += ks[j].dq, t.pu -= P.pin[v], t.h ^= zb[v], t.last = v;
             t.g += (p.last < N ? P.rc[(size_t)p.last * NS + v] : P.rs[v]) + P.c * P.O[v] * t.pu - pe[v] + (k == N ? P.re[v] : 0);
             tree.push_back((ks[j].t >> 9) << 9 | eo[v]);
-            for (int a = 0; a < NW; ++a) un[a] |= t.ue[a], aa[a] |= t.av[a];
+            for (int a = 0; a < NW; ++a) un[a] |= t.ue[a], aa[a] |= t.av[a], ia[a] &= t.ue[a];
             ++lc[v], p0 = min(p0, t.pu);
         }
         if (nb.empty()) return {};
