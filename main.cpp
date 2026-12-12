@@ -1368,7 +1368,9 @@ void buildAssign(double gain = -1) {  // gain ≥ 0: λ from it instead of the a
     }
     G -= mx;
     if (gain >= 0) G = gain;
+    double qg = 1;  // Q + G of the last λ
     for (int it = gain >= 0; it < 2; ++it) {
+        if (Q + G > 0) qg = Q + G;
         const double lam = 0.002 * (Q + G);
         for (int x = 0; x < n; ++x)
             for (int y = 0; y < n; ++y)
@@ -1379,7 +1381,7 @@ void buildAssign(double gain = -1) {  // gain ≥ 0: λ from it instead of the a
         for (int x = 0; x < N; ++x)
             if (su[x] < N) G += S(x, su[x]) / 1000.0;
     }
-    asgF = 1.0 / (1000.0 * (Q + G));
+    asgF = 1.0 / (1000.0 * (Q + G > 0 ? Q + G : qg));  // Q + G = 0 (17b): the Q + G of its λ, else 1 (was inf, NaN scores)
 }
 
 struct Beam {  // settings of one beam
@@ -1661,7 +1663,7 @@ vector<int> construct(const Beam &bs) {
         for (const Key &x : ks) ka = min(ka, x.sc), kz = max(kz, x.sc);
         const double kf = kz > ka ? (NB - 1) / (kz - ka) : 0;
         kb.resize(nk), k2.resize(nk), kc.assign(NB + 1, 0);
-        for (int j = 0; j < nk; ++j) ++kc[(kb[j] = min(NB - 1, (int)((ks[j].sc - ka) * kf))) + 1];
+        for (int j = 0; j < nk; ++j) ++kc[(kb[j] = max(0, min(NB - 1, (int)((ks[j].sc - ka) * kf)))) + 1];  // max: no index from a NaN (17b)
         for (int j = 1; j <= NB; ++j) kc[j] += kc[j - 1];
         for (int j = 0; j < nk; ++j) k2[kc[kb[j]]++] = ks[j];  // after it, kc[j] = end of bucket j
         nb.clear(), ++stamp;
@@ -2670,7 +2672,7 @@ vector<int> priced(double G, double w, double tEnd) {
         for (const Key &x : ks) ka = min(ka, x.sc), kz = max(kz, x.sc);
         const double kf = kz > ka ? (NB - 1) / (kz - ka) : 0;
         kb.resize(nk), k2.resize(nk), ok.assign(nk, 0), kc.assign(NB + 1, 0);
-        for (int j = 0; j < nk; ++j) ++kc[(kb[j] = min(NB - 1, (int)((ks[j].sc - ka) * kf))) + 1];
+        for (int j = 0; j < nk; ++j) ++kc[(kb[j] = max(0, min(NB - 1, (int)((ks[j].sc - ka) * kf)))) + 1];  // max: no index from a NaN (17b)
         for (int j = 1; j <= NB; ++j) kc[j] += kc[j - 1];
         for (int j = 0; j < nk; ++j) k2[kc[kb[j]]++] = {ks[j].h, j};
         ++stamp;
@@ -2763,9 +2765,11 @@ vector<int> priced(double G, double w, double tEnd) {
             if (!P.pass(rp, false)) return {};
         }
         effP(k);
+#ifdef LOCAL
+        chkE(k);  // before a one-pass mu step: pe stays on the old mu (as the pass's b) until the next repricing (17b)
+#endif
         if (stp && np == 1) muStep();
 #ifdef LOCAL
-        chkE(k);
         if (stp) chkA();
 #endif
         for (int v = 0; v < N; ++v) dv[v] = pe[v] - old[v];

@@ -129,12 +129,12 @@ if(used[j])u[p[j]]+=d,v[j]-=d;else mv[j]-=d;j0=j1;}while(p[j0]);do{int j1=way[j0
 forn(j,n)A[(size_t)i*n+j]=A[(size_t)i*n+j]-u[i+1]-v[j+1];}struct Ent{double r;int v,id;};struct Assign{vc al;vd A;vi su;vector<vector<Ent>>row;}asg;double asgF=0;void buildAssign(double gain= -1){
 const int n=N+1;vc &al=asg.al;vd &A=asg.A;vi &su=asg.su;al.assign((size_t)n*n,0),A.resize((size_t)n*n);forn(u,N)forn(v,N)al[(size_t)u*n+v]= !(u==v||anc[u][v]||(desc_[u][v]&&(anc[v]&desc_[u]).any())||
 max(tl[u],tl[v]-1)>min(tr[u],tr[v]-1));forn(v,N)al[(size_t)N*n+v]=tl[v]==1,al[(size_t)v*n+N]=tr[v]==N;double G=0,mx=0,Q=QsumM/1000.0;forn(u,N){int r=0;forn(v,N)r=max(r,S(u,v));
-G+=r/1000.0,mx=max(mx,r/1000.0);}G-=mx;if(gain>=0)G=gain;fore(it,gain>=0,2){const double lam=0.002*(Q+G);forn(x,n)forn(y,n)A[(size_t)x*n+y]=al[(size_t)x*n+y]? -(x<N&&y<N?S(x,y)-lam*R(x,y):0.0):1e9;
-hungarian(n,A,su);if(gain>=0)break;G=0;forn(x,N)if(su[x]<N)G+=S(x,su[x])/1000.0;}asgF=1.0/(1000.0*(Q+G));}struct Beam{double kappa=1.4,op=300*0.01;double w=4096,wmax=16384;double tEnd=0;};
-vi construct(const Beam&bs){if(asg.su.empty())buildAssign();const int n=N+1;const double fG=asgF;ll constC=0;forn(v,N)constC+=L0*pin[v]+pout[v]*O[v];const vc &al=asg.al;const vd &A=asg.A;
-const vi &su=asg.su;auto rc=[&](int x,int y){return A[(size_t)x*n+y];};vi so(N),sr(N),eo(N),er(n),le(N),te(N);iota(all(so),0),iota(all(eo),0);
-sort(all(so),[](int a,int b){ll x=O[a]*pin[b],y=O[b]*pin[a];return x!=y?x<y:a<b;});sort(all(eo),edfBefore);forn(i,N)er[eo[i]]=i,le[i]=tl[eo[i]],te[i]=tr[eo[i]];er[N]=N;vd cv(N);vi sp(n),se(n);
-vd pIn(n,0),pOut(n,0);forn(y,n){double a=1e18,b=1e18;forn(x,n){if(y!=su[x]&&al[(size_t)x*n+y])a=min(a,rc(x,y));if(x!=su[y]&&al[(size_t)y*n+x])b=min(b,rc(y,x));}
+G+=r/1000.0,mx=max(mx,r/1000.0);}G-=mx;if(gain>=0)G=gain;double qg=1;fore(it,gain>=0,2){if(Q+G>0)qg=Q+G;const double lam=0.002*(Q+G);forn(x,n)forn(y,n)
+A[(size_t)x*n+y]=al[(size_t)x*n+y]? -(x<N&&y<N?S(x,y)-lam*R(x,y):0.0):1e9;hungarian(n,A,su);if(gain>=0)break;G=0;forn(x,N)if(su[x]<N)G+=S(x,su[x])/1000.0;}asgF=1.0/(1000.0*(Q+G>0?Q+G:qg));}
+struct Beam{double kappa=1.4,op=300*0.01;double w=4096,wmax=16384;double tEnd=0;};vi construct(const Beam&bs){if(asg.su.empty())buildAssign();const int n=N+1;const double fG=asgF;ll constC=0;
+forn(v,N)constC+=L0*pin[v]+pout[v]*O[v];const vc &al=asg.al;const vd &A=asg.A;const vi &su=asg.su;auto rc=[&](int x,int y){return A[(size_t)x*n+y];};vi so(N),sr(N),eo(N),er(n),le(N),te(N);
+iota(all(so),0),iota(all(eo),0);sort(all(so),[](int a,int b){ll x=O[a]*pin[b],y=O[b]*pin[a];return x!=y?x<y:a<b;});sort(all(eo),edfBefore);forn(i,N)er[eo[i]]=i,le[i]=tl[eo[i]],te[i]=tr[eo[i]];er[N]=N;
+vd cv(N);vi sp(n),se(n);vd pIn(n,0),pOut(n,0);forn(y,n){double a=1e18,b=1e18;forn(x,n){if(y!=su[x]&&al[(size_t)x*n+y])a=min(a,rc(x,y));if(x!=su[y]&&al[(size_t)y*n+x])b=min(b,rc(y,x));}
 pIn[er[y]]=a<1e17?max(0.0,a):0,pOut[er[y]]=b<1e17?max(0.0,b):0;se[er[y]]=er[su[y]],sp[er[su[y]]]=er[y];}const double op=0.5*bs.op;forn(v,N)cv[v]=op*pIn[v];const double cvm= *max_element(all(cv));
 ll acc=0;const int NW=(N+63)>>6;vi po(N+1),qo(N+1),sq,os(N),ps(N);vector<pair<int,uint64_t>>pm;vll oe(N),pe(N),dl(N);vvi rel(N+2);auto red=[](int u,int v){return(anc[v]&desc_[u]).any();};forn(i,N){
 const int v=eo[i];uint64_t m[8]={};for(int u:preds[v])if(!red(u,v))m[er[u]>>6]|=1ULL<<(er[u]&63);forn(w,NW)if(m[w])pm.pb({w,m[w]});for(int s:succs[v])if(!red(v,s))sq.pb(er[s]);
@@ -165,7 +165,7 @@ for(uint64_t x=s.us[qw]& ~is[qw]&((1ULL<<(q&63))-1);x;x&=x-1)aO+=os[qw*64+__buil
 const double sc=g+bs.kappa*(double)c.lb/(double)B;if(sc>=cut)continue;ks.pb({sc,(uint32_t)pi<<9|cd[j].id,(uint32_t)ch.size()}),ch.pb(c);}}const size_t q=(size_t)(Wb*use*mg*((nP-1)/step+1)/nP);
 if(!ph&&step>1&&q<ks.size()){nth_element(ks.begin(),ks.begin()+q,ks.end(),[](const Key&a,const Key&b){return a.sc<b.sc;});cut=nextafter(ks[q].sc,1e300);
 ks.erase(remove_if(all(ks),[&](const Key&x){return x.sc>=cut;}),ks.end());}}const int nk=sz(ks),NB=nk/2+1;double ka=1e300,kz= -1e300;for(const Key&x:ks)ka=min(ka,x.sc),kz=max(kz,x.sc);
-const double kf=kz>ka?(NB-1)/(kz-ka):0;kb.resize(nk),k2.resize(nk),kc.assign(NB+1,0);forn(j,nk)++kc[(kb[j]=min(NB-1,(int)((ks[j].sc-ka)*kf)))+1];for(int j=1;j<=NB;++j)kc[j]+=kc[j-1];
+const double kf=kz>ka?(NB-1)/(kz-ka):0;kb.resize(nk),k2.resize(nk),kc.assign(NB+1,0);forn(j,nk)++kc[(kb[j]=max(0,min(NB-1,(int)((ks[j].sc-ka)*kf))))+1];for(int j=1;j<=NB;++j)kc[j]+=kc[j-1];
 forn(j,nk)k2[kc[kb[j]]++]=ks[j];nb.clear(),++stamp;int i=0;for(int d=0,bk=0;i<nk&&sz(nb)<Wb;++i){if(i==d){while(d==i)d=kc[bk++];if(d-i>1)
 sort(k2.begin()+i,k2.begin()+d,[](const Key&a,const Key&b){return a.sc!=b.sc?a.sc<b.sc:a.t<b.t;});}const Ch&c=ch[k2[i].i];const St&p=beam[k2[i].t>>9];const int v=c.v,r=sr[v];
 const uint64_t key=(p.h^zb[v])^zl[v];size_t hi=(key*0x9E3779B97F4A7C15ULL)>>(64-HBITS);while(hs[hi]==stamp&&hk[hi]!=key)hi=(hi+1)&((1<<HBITS)-1);if(hs[hi]==stamp)continue;hs[hi]=stamp,hk[hi]=key;
@@ -302,22 +302,22 @@ const int b=te[sp+__builtin_ctz(z)];if(b==sq||b==N){ts=b;break;}}sp+=8;}return t
 if(!(s.av[v>>6]>>(v&63)&1))continue;++c;if(v==e)continue;if(feas(v))add(a->q,v);}}const size_t q=(size_t)(Wb*use*mg*((nP-1)/step+1)/nP);if(!ph&&step>1&&q<ks.size()){
 nth_element(ks.begin(),ks.begin()+q,ks.end(),[](const Key&a,const Key&b){return a.sc<b.sc;});cut=nextafter(ks[q].sc,1e300);ks.erase(remove_if(all(ks),[&](const Key&x){return x.sc>=cut;}),ks.end());}}
 const int nk=sz(ks),NB=nk/2+1;double ka=1e300,kz= -1e300;for(const Key&x:ks)ka=min(ka,x.sc),kz=max(kz,x.sc);const double kf=kz>ka?(NB-1)/(kz-ka):0;
-kb.resize(nk),k2.resize(nk),ok.assign(nk,0),kc.assign(NB+1,0);forn(j,nk)++kc[(kb[j]=min(NB-1,(int)((ks[j].sc-ka)*kf)))+1];for(int j=1;j<=NB;++j)kc[j]+=kc[j-1];forn(j,nk)k2[kc[kb[j]]++]={ks[j].h,j};
-++stamp;int i=0,nn=0;auto slot=[&](int j){return(k2[j].first*0x9E3779B97F4A7C15ULL)>>(64-HB_);};for(;i<nk&&nn<Wb;++i){if(i+16<nk)__builtin_prefetch(&hk[slot(i+16)]);
-const uint64_t key=(k2[i].first& ~4095ULL)|stamp;size_t hi=slot(i);while((hk[hi]&4095)==(unsigned)stamp&&hk[hi]!=key)hi=(hi+1)&((1<<HB_)-1);if(hk[hi]==key)continue;hk[hi]=key,ok[k2[i].second]=1,++nn;}
-if(nn<Wb&&cut<1e300){++redos,mg*=2;goto again;}nb.clear(),fill(un,un+8,0),fill(aa,aa+8,0),fill(ia,ia+8,~0ULL),fill(all(lc),0),p0=1e300;forn(j,nk){if(!ok[j])continue;const St&p=beam[ks[j].t>>9];
-const int v=ks[j].t&511;nb.pb(p);St&t=nb.back();t.ue[v>>6]&= ~(1ULL<<(v&63)),t.av[v>>6]&= ~(1ULL<<(v&63)),--t.nu[v>>6];auto ready=[&](int s){fore(j,po[s],po[s+1])
-if(pm[j].second&t.ue[pm[j].first])return;t.av[s>>6]|=1ULL<<(s&63);};fore(j,qo[v],qo[v+1])if(le[sq[j]]<=k)ready(sq[j]);for(int s:rel[k+1])ready(s);t.ph+=ks[j].dq,t.pu-=P.pin[v],t.h^=zb[v],t.last=v;
-t.g+=(p.last<N?P.rc[(size_t)p.last*NS+v]:P.rs[v])+P.c*P.O[v]*t.pu-pe[v]+(k==N?P.re[v]:0);tree.pb((ks[j].t>>9)<<9|eo[v]);forn(a,NW)un[a]|=t.ue[a],aa[a]|=t.av[a],ia[a]&=t.ue[a];++lc[v],p0=min(p0,t.pu);}
-if(nb.empty())return{};use=max((double)i/(double)nb.size(),use*0.95);swap(beam,nb);if(k%rp||k>=N-2)continue;const int z=sz(beam),st=(z+2047)/2048;const vd old=pe;if(np==1)P.step(d,0.2,0.6);
-uint64_t cn[12][8]={};int ns=0;for(int j=0;j<z;j+=st,++ns){uint64_t y[8];copy(beam[j].ue,beam[j].ue+8,y);for(int l=0,go=1;l<12&&go;++l){uint64_t o=0;forn(a,8){const uint64_t c=cn[l][a]&y[a];
-cn[l][a]^=y[a],y[a]=c,o|=c;}go=o!=0;}}forn(v,N){int c=0;forn(l,12)c|=(int)(cn[l][v>>6]>>(v&63)&1)<<l;P.q[v]=lc[v]/(double)z,P.x[v]=un[v>>6]>>(v&63)&1?max((double)c,0.5)/ns:0;}reference(k);P.open(k);
-const bool stp=pmOn&&2>1&&(np>1||1)&&nRep++ %2==0;if(pmOn)drop();P.keepP=stp;if(!P.pass(rp))return{};if(np>1){P.step(d,0.2,0.6);if(stp)muStep();if(!P.pass(rp,false))return{};}effP(k);
-if(stp&&np==1)muStep();forn(v,N)dv[v]=pe[v]-old[v];float tab[64][256];forn(a,NW*8){tab[a][0]=0;fore(y,1,256){const int v=a*8+__builtin_ctz(y);tab[a][y]=tab[a][y&(y-1)]+(v<N?dv[v]:0);}}
-const int G=min(k,2);forn(j,z){St&s=beam[j];double p=0;uint32_t a=j;forn(l,G){const uint32_t y=tree[lv[k-l]+a];p+=dv[er[y&511]],a=y>>9;}if(sm[a]!=k){double u=p;forn(w,NW){const uint64_t y=s.ue[w];
-const auto*T=tab+w*8;u+=((T[0][y&255]+T[1][y>>8&255])+(T[2][y>>16&255]+T[3][y>>24&255]))+((T[4][y>>32&255]+T[5][y>>40&255])+(T[6][y>>48&255]+T[7][y>>56]));}sm[a]=k,sum[a]=u;}s.g+=sum[a]-p;}}
-ld bestP= -1;vi perm(N),best;forn(i,sz(beam)){for(int j=N,q=i;j>=1;--j){const uint32_t t=tree[lv[j]+q];perm[j-1]=t&511,q=t>>9;}const Eval e=fullEval(perm);
-if(e.valid&&e.points>bestP)bestP=e.points,best=perm;}return best;}
+kb.resize(nk),k2.resize(nk),ok.assign(nk,0),kc.assign(NB+1,0);forn(j,nk)++kc[(kb[j]=max(0,min(NB-1,(int)((ks[j].sc-ka)*kf))))+1];for(int j=1;j<=NB;++j)kc[j]+=kc[j-1];
+forn(j,nk)k2[kc[kb[j]]++]={ks[j].h,j};++stamp;int i=0,nn=0;auto slot=[&](int j){return(k2[j].first*0x9E3779B97F4A7C15ULL)>>(64-HB_);};for(;i<nk&&nn<Wb;++i){
+if(i+16<nk)__builtin_prefetch(&hk[slot(i+16)]);const uint64_t key=(k2[i].first& ~4095ULL)|stamp;size_t hi=slot(i);while((hk[hi]&4095)==(unsigned)stamp&&hk[hi]!=key)hi=(hi+1)&((1<<HB_)-1);
+if(hk[hi]==key)continue;hk[hi]=key,ok[k2[i].second]=1,++nn;}if(nn<Wb&&cut<1e300){++redos,mg*=2;goto again;}nb.clear(),fill(un,un+8,0),fill(aa,aa+8,0),fill(ia,ia+8,~0ULL),fill(all(lc),0),p0=1e300;
+forn(j,nk){if(!ok[j])continue;const St&p=beam[ks[j].t>>9];const int v=ks[j].t&511;nb.pb(p);St&t=nb.back();t.ue[v>>6]&= ~(1ULL<<(v&63)),t.av[v>>6]&= ~(1ULL<<(v&63)),--t.nu[v>>6];auto ready=[&](int s){
+fore(j,po[s],po[s+1])if(pm[j].second&t.ue[pm[j].first])return;t.av[s>>6]|=1ULL<<(s&63);};fore(j,qo[v],qo[v+1])if(le[sq[j]]<=k)ready(sq[j]);for(int s:rel[k+1])ready(s);
+t.ph+=ks[j].dq,t.pu-=P.pin[v],t.h^=zb[v],t.last=v;t.g+=(p.last<N?P.rc[(size_t)p.last*NS+v]:P.rs[v])+P.c*P.O[v]*t.pu-pe[v]+(k==N?P.re[v]:0);tree.pb((ks[j].t>>9)<<9|eo[v]);
+forn(a,NW)un[a]|=t.ue[a],aa[a]|=t.av[a],ia[a]&=t.ue[a];++lc[v],p0=min(p0,t.pu);}if(nb.empty())return{};use=max((double)i/(double)nb.size(),use*0.95);swap(beam,nb);if(k%rp||k>=N-2)continue;
+const int z=sz(beam),st=(z+2047)/2048;const vd old=pe;if(np==1)P.step(d,0.2,0.6);uint64_t cn[12][8]={};int ns=0;for(int j=0;j<z;j+=st,++ns){uint64_t y[8];copy(beam[j].ue,beam[j].ue+8,y);
+for(int l=0,go=1;l<12&&go;++l){uint64_t o=0;forn(a,8){const uint64_t c=cn[l][a]&y[a];cn[l][a]^=y[a],y[a]=c,o|=c;}go=o!=0;}}forn(v,N){int c=0;forn(l,12)c|=(int)(cn[l][v>>6]>>(v&63)&1)<<l;
+P.q[v]=lc[v]/(double)z,P.x[v]=un[v>>6]>>(v&63)&1?max((double)c,0.5)/ns:0;}reference(k);P.open(k);const bool stp=pmOn&&2>1&&(np>1||1)&&nRep++ %2==0;if(pmOn)drop();P.keepP=stp;if(!P.pass(rp))return{};
+if(np>1){P.step(d,0.2,0.6);if(stp)muStep();if(!P.pass(rp,false))return{};}effP(k);if(stp&&np==1)muStep();forn(v,N)dv[v]=pe[v]-old[v];float tab[64][256];forn(a,NW*8){tab[a][0]=0;fore(y,1,256){
+const int v=a*8+__builtin_ctz(y);tab[a][y]=tab[a][y&(y-1)]+(v<N?dv[v]:0);}}const int G=min(k,2);forn(j,z){St&s=beam[j];double p=0;uint32_t a=j;forn(l,G){const uint32_t y=tree[lv[k-l]+a];
+p+=dv[er[y&511]],a=y>>9;}if(sm[a]!=k){double u=p;forn(w,NW){const uint64_t y=s.ue[w];const auto*T=tab+w*8;u+=((T[0][y&255]+T[1][y>>8&255])+(T[2][y>>16&255]+T[3][y>>24&255]))+
+((T[4][y>>32&255]+T[5][y>>40&255])+(T[6][y>>48&255]+T[7][y>>56]));}sm[a]=k,sum[a]=u;}s.g+=sum[a]-p;}}ld bestP= -1;vi perm(N),best;forn(i,sz(beam)){for(int j=N,q=i;j>=1;--j){
+const uint32_t t=tree[lv[j]+q];perm[j-1]=t&511,q=t>>9;}const Eval e=fullEval(perm);if(e.valid&&e.points>bestP)bestP=e.points,best=perm;}return best;}
 #endif
 struct Anneal{double stop=4.7;double tm=1;bool restarts=true;ll iters=0;};vi anneal(const vi &start,const Anneal&as){if(N<2||elapsed()>=as.stop)return start;SAState cur;cur.initSA(start);
 if(cur.cost>B|| !fullEval(start).valid)return start;checkSA(cur,"start");FastRng R(0x9E3779B97F4A7C15ULL);if(TGT_PCT>0)buildCandidates((double)(QsumM+cur.Gm)*1e-3);setMoveMix();
