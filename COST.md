@@ -60,6 +60,7 @@ Milestone numbers match PLAN.md §7.
 | 13n | Rebuilding the end of the order, scratch test; rejected (E-145, IR-29) | Opus / xhigh | Opus 5.5 (main session, no agents) | 12 in, 7.8k out, 1.39M cache read, 16.7k cache write | **$0.57** | Under the guess of $1 to $3. Measured with `cost.py since 13n` before the doc edits. |
 | 13p | Beam diagnostics and ideation: K, width to 131072, ancestry, score vs completions of sampled states, per-state features, bounds, precedence multipliers (E-152 to E-154, F-58) | Opus / xhigh | Opus 5.5 / xhigh (main session, no agents) | 70 in, 68.5k out, 9.35M cache read, 383.9k cache write | **$6.31** | Matches the estimate for open-ended diagnosis. Includes the hand-off for the next session (13q plan, tools moved to `bin/m13pd/`); measured with `cost.py since 13p` before the commit. |
 | 13q | Per-state orphan terms in the priced beam: q1 to q4 (E-155 to E-161, IM-66) | Opus / high to xhigh; q4 Sonnet / medium | Opus 5.5 + Sonnet 5.5 (main session, no agents) | opus: 170 in, 133.2k out, 14.97M cache read, 206.3k cache write; sonnet: 38 in, 7.5k out, 1.11M cache read, 83.4k cache write | **$7.83** | From `cost.py since 13q`; q4 was run inline on Sonnet rather than delegated. |
+| 13r | Narrow priced beam as the beam-or-SA judge: r1 only, data and rule fit, gate missed (E-162, F-59, IR-32) | Opus / high | Opus 5.5 / high (main session, no agents) | 80 in, 35.1k out, 5.22M cache read, 58.7k cache write | **$2.22** | Within the $2 to $4 guess for r1; r2 and r3 not run. |
 
 ## Other tasks
 
