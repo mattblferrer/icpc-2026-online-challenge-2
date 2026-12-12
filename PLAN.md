@@ -235,7 +235,7 @@ Record results and anything tried in DECISIONS.md as you go, including ideas tha
 Timing: solo, one job at a time, pinned to core 0 (as `bin/m13t/solo.py`), on the 8 f8 tests: `PM=0` against the fast `PM=2 PC=1` at R 1, 2, 4 and 8; report `S13 end ptime`, P.all and the parts.
 
 **s3 in detail: what the port must handle.**
-- **Source size:** `submit.cpp` is 62,213 characters, 1,787 under `strip.py`'s 64,000 cap, and the port will need ≈ 2,000 to 3,000. Ask the user before s3 which shrink to use: F-55's joined lines saved ≈ 2,200 (U-33 parked them); short names and macros are out (F-56).
+- **Source size:** done (U-37, IM-67): `strip.py` now adds CP macros and joins lines, so `submit.cpp` is 57,266 characters, 6,734 under the 64,000 cap; the port needs ≈ 2,000 to 3,000. SIMD aliases would add ≈ 1,200 more if needed (F-63).
 - **One-pass repricings:** timed runs switch to one pass per repricing when time is short (`np = 1`, `PR_F2`); s1's lab steps μ only in the two-pass path.
 - **Pre-beam iterations** drop to as few as 10 in timed runs (`its`); check that μ still gets enough steps at η 0.001.
 - **Memory:** ≤ 164 MB today, limit 256 MB; μ in floats.

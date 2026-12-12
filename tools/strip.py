@@ -5,7 +5,7 @@
     python tools/strip.py -D FIXED_ITERS=2000000 -o X.cpp   # fold with other settings, e.g. to compare outputs
     python tools/strip.py --keep-settings -o X.cpp          # skip step 3: X.cpp takes the same -D flags as main.cpp
 
-Steps, one output line per remaining input line (so compiler line numbers stay roughly useful):
+Steps:
   1. Remove `//` and `/* */` comments outside string and char literals (handles '"', escaped
      quotes, `//` inside strings, digit separators such as 1'000, a trailing `\\` continuing a
      // comment). A /* */ comment between tokens becomes one space.
@@ -20,6 +20,10 @@ Steps, one output line per remaining input line (so compiler line numbers stay r
      keep their newline. Preprocessor directives stay on their own lines.
   5. Remove the spaces inside a line that separate no tokens (next to punctuation; IM-60). Directives
      and literals stay as they are. The compiled code is identical (compare the g++ -S outputs).
+  6. Common CP macros and aliases (F-63, U-37): forn, fore, all, pb, sz and vi, vvi, vll, vd, vc, vf.
+     Each macro expands to exactly the tokens it replaced. --no-macros skips it.
+  7. Join code lines up to --width characters (default 200; 0 = no limit, -1 = skip). Directives keep
+     their own lines. Steps 6 and 7 leave the g++ -S output identical (checked on 13s, U-37).
 Output is UTF-8 with LF newlines. Non-ASCII characters left after stripping are reported.
 Prints input/output characters and bytes. Exit 1 if the output has >= 64,000 characters or still
 contains the identifier LOCAL; exit 2 on an unsupported construct (#elif on a LOCAL test, unbalanced #endif).
@@ -282,12 +286,108 @@ def squeeze(lines):
     return out
 
 
+LIT = re.compile(r'"(?:\\.|[^"\\])*"|(?<![\w.])\'(?:\\.|[^\'\\])\'')
+# A loop bound or start: no ';' and no top-level ',' (one level of parentheses allowed).
+EXPR = r"(?:[^;,()]|\((?:[^;()]|\([^;()]*\))*\))+?"
+# (name, definition, pattern, replacement); function-like macros only expand before '(', so they may share a
+# name with a variable (pb, all and sz are variables in main.cpp). Aliases must be unused names.
+MACROS = [
+    ("forn", "#define forn(i,n) for(int i=0;i<n;++i)",
+     r"for\(int (\w+)=0;\1<(?!=)(%s);(?:\+\+\1|\1\+\+)\)" % EXPR, r"forn(\1,\2)"),
+    ("fore", "#define fore(i,a,b) for(int i=a;i<b;++i)",
+     r"for\(int (\w+)=(%s);\1<(?!=)(%s);(?:\+\+\1|\1\+\+)\)" % (EXPR, EXPR), r"fore(\1,\2,\3)"),
+    ("all", "#define all(x) x.begin(),x.end()", r"\b(\w+)\.begin\(\),\1\.end\(\)", r"all(\1)"),
+    ("pb", "#define pb(...) push_back(__VA_ARGS__)", r"\.push_back\(", ".pb("),
+    ("sz", "#define sz(x) (int)x.size()", r"\(int\)(\w+)\.size\(\)", r"sz(\1)"),
+]
+ALIASES = [("vvi", "vector<vector<int>>"), ("vi", "vector<int>"), ("vll", "vector<ll>"),
+           ("vd", "vector<double>"), ("vc", "vector<char>"), ("vf", "vector<float>")]
+
+
+def macros(lines):
+    """Step 6 (F-63): common CP macros (forn, fore, all, pb, sz) and vector aliases (vi, vd, ...). Each
+    macro expands to exactly the tokens it replaces; a definition is added only if it saves characters.
+    Literals and directives are left alone. Returns (lines, report)."""
+    code = "\n".join(l for l in lines if not l.startswith("#"))
+    for name, d, _, _ in MACROS:
+        if re.search(r"\b%s\s*\(" % name, code):
+            sys.exit("strip.py: '%s(' already occurs in the source; cannot add the macro" % name)
+    for name, _ in ALIASES:
+        if re.search(r"\b%s\b" % name, code):
+            sys.exit("strip.py: '%s' already occurs in the source; cannot add the alias" % name)
+    rules = [(n, d, re.compile(p), r) for n, d, p, r in MACROS]
+    for n, t in ALIASES:
+        rules.append((n, "using %s=%s;" % (n, t), re.compile(re.escape(t) + r"(?=(\w)?)"),
+                      lambda m, n=n: n + (" " if m.group(1) else "")))
+    out, saved, uses = list(lines), {}, {}
+    for n, d, pat, rep in rules:
+        before = sum(len(l) for l in out)
+        k = 0
+        for i, l in enumerate(out):
+            if l.startswith("#"):
+                continue
+            lits = []
+            body = LIT.sub(lambda m: lits.append(m.group(0)) or "\0%d\0" % (len(lits) - 1), l)
+            body, c = pat.subn(rep, body)
+            if c:
+                k += c
+                out[i] = re.sub(r"\0(\d+)\0", lambda m: lits[int(m.group(1))], body)
+        net = before - sum(len(l) for l in out) - len(d) - 1
+        if k and net <= 0:
+            sys.exit("strip.py: %s saves nothing (%d uses); take it out of MACROS/ALIASES" % (n, k))
+        if k:
+            saved[n], uses[n] = (d, net), k
+    defs = [saved[n][0] for n, *_ in rules if n in saved]
+    if defs:
+        anchor = next((i for i, l in enumerate(out) if l == "using ll=long long;"), None)
+        if anchor is None:
+            if "vll" in saved:
+                sys.exit("strip.py: vll needs 'using ll=long long;'")
+            anchor = next(i for i, l in enumerate(out) if l == "using namespace std;")
+        out[anchor + 1:anchor + 1] = defs
+    rep = " ".join("%s %d/%d" % (n, uses[n], saved[n][1]) for n, *_ in rules if n in saved)
+    return out, "macros (uses/saved): " + rep + "; total %d" % sum(v[1] for v in saved.values())
+
+
+def join(lines, width):
+    """Step 7: join consecutive code lines up to `width` characters (0: no limit). Directives, and lines
+    ending in a backslash, keep their own lines. Joining needs a space only where squeeze() keeps one."""
+    word = lambda c: c.isalnum() or c == "_"
+    out, cur = [], None
+    directive = False  # a directive, or its continuation lines
+    for ln in lines:
+        directive = directive or ln.startswith("#")
+        if directive:
+            directive = ln.endswith("\\")
+            if cur is not None:
+                out.append(cur)
+                cur = None
+            out.append(ln)
+            continue
+        if cur is None:
+            cur = ln
+            continue
+        p, q = cur[-1], ln[0]
+        sep = " " if (word(p) and (word(q) or q in "\"'.")) or (p == "." and word(q)) or (p in OPS and q in OPS) else ""
+        if cur.endswith("\\") or (width and len(cur) + len(sep) + len(ln) > width):
+            out.append(cur)
+            cur = ln
+        else:
+            cur += sep + ln
+    if cur is not None:
+        out.append(cur)
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("src", nargs="?", default="main.cpp")
     ap.add_argument("-o", "--out", default="submit.cpp")
     ap.add_argument("-D", dest="defs", action="append", default=[], metavar="NAME[=VALUE]", help="a setting other than main.cpp's default")
     ap.add_argument("--keep-settings", action="store_true", help="leave the settings and their conditionals in")
+    ap.add_argument("--no-macros", action="store_true", help="skip step 6 (CP macros and aliases)")
+    ap.add_argument("--width", type=int, default=200, metavar="W",
+                    help="step 7: join code lines up to W characters (default 200; 0: no limit; -1: do not join)")
     a = ap.parse_args()
     with open(a.src, "rb") as f:
         raw = f.read()
@@ -298,6 +398,11 @@ def main():
         res, nf = fold(strip_ws(res), dict((d.split("=", 1) + ["1"])[:2] for d in a.defs))
         print("settings folded: %d" % nf)
     res = squeeze(strip_ws(res))
+    if not a.no_macros:
+        res, rep = macros(res)
+        print(rep)
+    if a.width >= 0:
+        res = join(res, a.width)
     out = "\n".join(res) + "\n"
     od = os.path.dirname(os.path.abspath(a.out))
     os.makedirs(od, exist_ok=True)
