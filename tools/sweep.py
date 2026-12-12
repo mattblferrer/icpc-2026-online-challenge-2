@@ -75,6 +75,9 @@ def main():
     sets = {"both": ["tune", "holdout"], "none": []}.get(a.set, [a.set])
     tests = [t for st in sets for t in sorted(glob.glob(os.path.join(ROOT, "tests", st, "*.in")))]
     tests += [os.path.abspath(p) for f in (a.files or []) for p in (sorted(glob.glob(f)) or [f])]
+    # A test listed twice would run twice at once into the same .out file (E-183): keep the first.
+    seen = set()
+    tests = [t for t in tests if not (os.path.normcase(t) in seen or seen.add(os.path.normcase(t)))]
     t0 = time.time()
     with ThreadPoolExecutor(max_workers=min(len(var) * a.seeds, 12)) as ex:
         exes = {(n, s): ex.submit(build, n, f, a.iters, s, os.path.abspath(a.src))
