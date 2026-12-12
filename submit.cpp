@@ -1453,6 +1453,10 @@ for(;k;k&=k-1)o[n++]={t[__builtin_ctz(k)],j+__builtin_ctz(k)};
 }
 return n;
 }
+AVX void axpyP(float*out,float c,const float*g,const int*B,int nb){
+const __m256 x=_mm256_set1_ps(c);
+for(int l=0;l<nb;++l)_mm256_storeu_ps(out+B[l],_mm256_fmadd_ps(x,_mm256_loadu_ps(g+l*8),_mm256_loadu_ps(out+B[l])));
+}
 struct Pricer{
 int k0=0,m=0,ld=0;
 double t=0,c=0;
@@ -1467,6 +1471,7 @@ vector<float>K,Kb,nu,b,f;
 double all=0,sec=0,unit=0;
 vector<vector<int>>row[2],blk[2];
 bool few=false;
+int lastA=0;
 int left=0;
 void setT(double nt){
 t=nt,left=0,K.resize(rc.size());
@@ -1488,6 +1493,7 @@ bool pass(int rp=1,bool fwd=true){
 const double t0=elapsed();
 const size_t sz=(size_t)(N+1)*ld;
 const int a=few;
+lastA=a;
 nu.resize(sz),b.resize(sz),f.resize(sz);
 vector<float>c0(ld),c1(ld),c2(ld),none(ld),as(ld),ae(ld),z(ld),out(ld+8),xn(ld),xs(ld),one(ld,1);
 vector<double>s(N+1);
@@ -1656,12 +1662,78 @@ unsigned char nu[8];
 int last;
 uint64_t h;
 double g,pu;
+ll ph;
 };
 struct Key{
 double sc;
 uint64_t h;
 uint32_t t;
+int dq;
 };
+const bool qOn=3>0||1>0;
+struct QE{
+int u,w;
+};
+vector<vector<QE>>oi(N),oo(N),mq(N),rq(N);
+vector<ll>cv(N,0),cl(N,0),sv(N,0);
+ll svx=0;
+if(qOn){
+const int m=P.m,L=P.ld,A=P.lastA;
+vector<float>M((size_t)m*L,0.f),g(L+8),out(L+8);
+vector<const float*>rows;
+vector<int>us;
+for(int k=2;k<=N;++k){
+const vector<int> &B=P.blk[A][k];
+const int nb=(int)B.size();
+const float*fk= &P.f[(size_t)(k-1)*L],*nk= &P.nu[(size_t)k*L],*bk= &P.b[(size_t)k*L];
+for(int l=0;l<nb;++l)
+for(int y=0;y<8;++y)g[l*8+y]=nk[B[l]+y]*1e15f*bk[B[l]+y];
+us.clear(),rows.clear();
+for(int i:P.row[A][k-1])
+if(fk[i]>0)us.push_back(i),rows.push_back(&P.Ks[(size_t)i*L]);
+if(us.empty()|| !nb)continue;
+gemv(rows.data(),(int)rows.size(),g.data(),B.data(),nb,out.data());
+double tot=0;
+for(size_t i=0;i<us.size();++i)tot+=(double)fk[us[i]]*out[i];
+if(!(tot>0))continue;
+for(size_t i=0;i<us.size();++i)axpyP(&M[(size_t)us[i]*L],(float)(fk[us[i]]/tot),g.data(),B.data(),nb);
+}
+vector<double>xi(m,0),xo(m,0);
+for(int i=0;i<m;++i)
+for(int j=0;j<m;++j){
+float&w=M[(size_t)i*L+j];
+w*=P.Ks[(size_t)i*L+j];
+xo[i]+=w,xi[j]+=w;
+}
+vector<pair<float,int>>c;
+for(int j=0;j<m;++j)
+for(int y=0;y<2;++y){
+const double a=y?1:3,x=y?xo[j]:xi[j];
+if(!(a>0&&x>0))continue;
+c.clear();
+for(int i=0;i<m;++i){
+const float w=y?M[(size_t)j*L+i]:M[(size_t)i*L+j];
+if(w>0&&i!=j)c.push_back({w,i});
+}
+const int p=min((int)c.size(),8);
+partial_sort(c.begin(),c.begin()+p,c.end(),[](const pair<float,int> &a,const pair<float,int> &b){return a.first!=b.first?a.first>b.first:a.second<b.second;});
+for(int z=0;z<p;++z){
+const int w=(int)llround(P.t*a*c[z].first/x*256.0);
+if(w>0)(y?oo:oi)[P.id[j]].push_back({P.id[c[z].second],w});
+}
+}
+for(int v=0;v<N;++v){
+for(const QE&e:oi[v])mq[v].push_back(e),rq[e.u].push_back({v,e.w}),cl[e.u]+=e.w,sv[v]+=e.w;
+for(const QE&e:oo[v])mq[v].push_back(e),mq[e.u].push_back({v,e.w}),cv[e.u]+=e.w,sv[v]+=e.w;
+}
+for(int v=0;v<N;++v)svx=max(svx,sv[v]);
+}
+auto plw=[](const St&s,const vector<QE> &e){
+ll a=0;
+for(const QE&x:e)a+=x.w& -(int)(~s.ue[x.u>>6]>>(x.u&63)&1);
+return a;
+};
+auto aOf=[&](const St&s){return s.last<N?cl[s.last]-plw(s,rq[s.last]):0LL;};
 St s0{};
 s0.last=N;
 for(int i=0;i<N;++i){
@@ -1753,10 +1825,17 @@ if(s.av[a])e=a*64+__builtin_ctzll(s.av[a]);
 if(e<0)continue;
 const int L=s.last;
 const float*rL=L<N? &P.rc[(size_t)L*NS]:zero.data();
-const double base=s.g-cT*s.pu,lim=cut-base,dp=s.pu-p0;
+const ll AL=qOn?aOf(s):0;
+const double base=s.g-cT*s.pu+(double)s.ph*(1/256.0),dlo=(double)(AL-svx)*(1/256.0);
+const double lim=cut-base-dlo,dp=s.pu-p0;
 auto add=[&](double q,int v){
-const double sc=base+q+co[v]*dp;
-if(sc<cut)ks.push_back({sc,s.h^zb[v]^zl[v],(uint32_t)pi<<9|v});
+double sc=base+q+co[v]*dp;
+ll dq=0;
+if(qOn){
+if(sc+(double)(AL-sv[v])*(1/256.0)>=cut)return;
+dq=AL+cv[v]-plw(s,mq[v]),sc+=(double)dq*(1/256.0);
+}
+if(sc<cut)ks.push_back({sc,s.h^zb[v]^zl[v],(uint32_t)pi<<9|v,(int)dq});
 };
 add(rL[e]+node[e],e);
 if(te[e]<=k)continue;
@@ -1840,7 +1919,7 @@ t.av[s>>6]|=1ULL<<(s&63);
 for(int j=qo[v];j<qo[v+1];++j)
 if(le[sq[j]]<=k)ready(sq[j]);
 for(int s:rel[k+1])ready(s);
-t.pu-=P.pin[v],t.h^=zb[v],t.last=v;
+t.ph+=ks[j].dq,t.pu-=P.pin[v],t.h^=zb[v],t.last=v;
 t.g+=(p.last<N?P.rc[(size_t)p.last*NS+v]:P.rs[v])+P.c*P.O[v]*t.pu-P.pi[v]+(k==N?P.re[v]:0);
 tree.push_back((ks[j].t>>9)<<9|eo[v]);
 for(int a=0;a<NW;++a)un[a]|=t.ue[a],aa[a]|=t.av[a];

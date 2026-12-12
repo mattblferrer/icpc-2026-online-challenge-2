@@ -28,6 +28,7 @@ To add a submission: add a row to **Submissions**, and a column to **Points per 
 | M13j | `e7a77fd` (`submit.cpp`) | 4.7 s | 907.141 | +0.074 | 36.29 | 94.6 | E-133 |
 | M13i | `7dc942c` (`submit.cpp`) | 4.7 s | 909.497 | +2.356 | 36.38 | 100.3 | E-138 |
 | M13o | `7e1cdec` + `PR_T` 2.3 (`submit.cpp`) | 4.7 s | 909.191 | -0.306 | 36.37 | 102.8 | E-151 |
+| M13q | uncommitted source of the commit after `e93db19` (`submit.cpp`) | 4.7 s | 909.639 | +0.448 (+0.142 vs M13i) | 36.39 | | E-161 |
 
 M2 and M5a have totals only (no per-test data). Totals from M5b on are sums of the per-test points; the CF page showed 874.194, 889.815 and 889.705 for M5b, M8a and M9.
 
