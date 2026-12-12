@@ -29,7 +29,7 @@ To add a submission: add a row to **Submissions**, and a column to **Points per 
 | M13i | `7dc942c` (`submit.cpp`) | 4.7 s | 909.497 | +2.356 | 36.38 | 100.3 | E-138 |
 | M13o | `7e1cdec` + `PR_T` 2.3 (`submit.cpp`) | 4.7 s | 909.191 | -0.306 | 36.37 | 102.8 | E-151 |
 | M13q | `40689ab` (`submit.cpp`) | 4.7 s | 909.639 | +0.448 (+0.142 vs M13i) | 36.39 | 101022 | E-161 |
-| M13s | working tree after `166517d`, uncommitted (`bin/m13s3/ab/cand_sub.cpp`, IM-68) | 4.7 s | 911.061 | +1.421 | 36.44 | 105315 | E-173 |
+| M13s | `d65e157` (`submit.cpp`) | 4.7 s | 911.061 | +1.421 | 36.44 | 105315 | E-173 |
 
 M2 and M5a have totals only (no per-test data). Totals from M5b on are sums of the per-test points; the CF page showed 874.194, 889.815 and 889.705 for M5b, M8a and M9.
 
