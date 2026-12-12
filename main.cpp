@@ -1819,6 +1819,24 @@ vector<int> construct(const Beam &bs) {
 #ifndef PR_P
 #define PR_P 8  // partners per agent in those terms
 #endif
+#ifndef PR_PM
+#define PR_PM 2  // precedence multipliers (13s, IM-68): 0 off, 1 steps before the beam only, 2 also every PR_PR-th repricing
+#endif
+#ifndef PR_PE
+#define PR_PE 0.0005  // their step: mu += PR_PE·t·g
+#endif
+#ifndef PR_PMU
+#define PR_PMU 0.5  // their momentum
+#endif
+#ifndef PR_PR
+#define PR_PR 2
+#endif
+#ifndef PR_PCW
+#define PR_PCW 1  // weight of the state term
+#endif
+#ifndef PR_P1
+#define PR_P1 1  // one-pass repricings: 1 a step after the pass, from its visits; 0 none
+#endif
 #define AVX __attribute__((target("avx2,fma")))
 // Vectors come in blocks of 8 floats. B[0 .. nb): offsets of the blocks in use; "packed": only those, back to back.
 // out[i] = rows[i] · z, z packed
@@ -1986,9 +2004,21 @@ struct Pricer {  // agents are EDF ranks
     bool few = false;  // use [1]; id must not change then
     int lastA = 0;     // the node set of the last pass
     int left = 0;      // calls of open() until the next full pass
+    // 13s: node terms A_a(j) (rank a, stride N + 2) as add rows, filled over the windows' blocks when A, id or t changed (addSet < 0),
+    // else only the columns of dirtyAg; keepP: keep the forward pass's visits p(j, i) in pmg.
+    bool useA = false, keepP = false;
+    int addSet = -1;
+    vector<double> Am;
+    vector<float> addM, pmg;
+    vector<int> dirtyAg, pos;  // pos: index in id per rank
+#ifdef LOCAL
+#ifdef PR_CHK
+    ll ckN = 0, ckB = 0;
+#endif
+#endif
 
     void setT(double nt) {
-        t = nt, left = 0, K.resize(rc.size());
+        t = nt, left = 0, addSet = -1, K.resize(rc.size());
         for (size_t i = 0; i < K.size(); ++i) K[i] = rc[i] > 1e8 ? 0.f : max(1e-30f, expf((float)(-rc[i] / t)));
     }
 
@@ -1998,7 +2028,8 @@ struct Pricer {  // agents are EDF ranks
         few = false, id.clear();
         for (int v = 0; v < N; ++v)
             if (x[v] > 0 || q[v] > 0) id.push_back(v);
-        m = (int)id.size(), ld = (m + 15) & ~15;
+        m = (int)id.size(), ld = (m + 15) & ~15, addSet = -1, pos.assign(N, -1);
+        for (int i = 0; i < m; ++i) pos[id[i]] = i;
         Kb.assign((size_t)m * ld + 16, 0), Ks = Kb.data();
         while ((size_t)Ks & 63) ++Ks;
         for (int i = 0; i < m; ++i)
@@ -2035,8 +2066,37 @@ struct Pricer {  // agents are EDF ranks
                 for (int k = max(k0 + 1, l[i]); k <= min(N, h[i]); ++k) add(0, k, i);
         }
         auto bad = [&]() { return a && (few = false, pass(rp, fwd)); };
+        const float nit = (float)(-1 / t);
+        auto val = [&](int i, int k) { return (float)Am[(size_t)id[i] * (N + 2) + k] * nit + (k == 1 ? as[i] : k == N ? ae[i] : 0.f); };
+        if (useA) {  // the windows only shrink while id stays
+            addM.resize(sz);
+            if (addSet < 0) {
+                for (int B0 = 0; B0 < m; B0 += 8) {
+                    int k1 = 1 << 20, k2 = -1;
+                    for (int i = B0; i < B0 + 8 && i < m; ++i) k1 = min(k1, l[i]), k2 = max(k2, h[i]);
+                    for (int k = max(k1, k0 + 1); k <= min(k2, N); ++k)
+                        for (int y = 0; y < 8; ++y) addM[(size_t)k * ld + B0 + y] = B0 + y < m ? val(B0 + y, k) : 0.f;
+                }
+                addSet = 0;
+            } else
+                for (int v : dirtyAg) {
+                    const int i = pos[v];
+                    if (i >= 0 && x[v] > 0)
+                        for (int k = max(k0 + 1, l[i]); k <= min(N, h[i]); ++k) addM[(size_t)k * ld + i] = val(i, k);
+                }
+            dirtyAg.clear();
+#ifdef LOCAL
+#ifdef PR_CHK
+            for (int k = k0 + 1; k <= N; ++k)
+                for (int B0 : blk[a][k])
+                    for (int i = B0; i < B0 + 8 && i < m; ++i)
+                        if (l[i] <= k && k <= h[i]) ++ckN, ckB += val(i, k) != addM[(size_t)k * ld + i];  // stale rows
+#endif
+#endif
+        }
+        if (keepP && fwd) pmg.resize(sz);
         for (int k = k0 + 1; k <= N; ++k)
-            nodeRow(k == 1 ? as.data() : k == N ? ae.data() : none.data(), c0.data(), c1.data(), c2.data(), l.data(), h.data(), k,
+            nodeRow(useA ? &addM[(size_t)k * ld] : k == 1 ? as.data() : k == N ? ae.data() : none.data(), c0.data(), c1.data(), c2.data(), l.data(), h.data(), k,
                 (float)(Ts[k - 1] - Ts[k0]), (float)Ps[k], blk[a][k].data(), (int)blk[a][k].size(), &nu[(size_t)k * ld]);
         fill(&b[(size_t)N * ld], &b[(size_t)N * ld] + ld, 1.f);
         auto from = [&](int k) {  // the agents used at k
@@ -2081,6 +2141,13 @@ struct Pricer {  // agents are EDF ranks
                 if (!(mulMax(z.data(), u, &nu[(size_t)k * ld], B.data(), nb) > 0)) return bad();
                 for (int y = 0; y < nb; ++y) copy(&z[y * 8], &z[y * 8] + 8, fk + B[y]);
                 s[k] = addVisits(z.data(), &b[(size_t)k * ld], B.data(), nb, k > k0 + PR_FULL * rp ? xs.data() : xn.data());
+                if (keepP) {
+                    float *pr = &pmg[(size_t)k * ld];
+                    fill(pr, pr + ld, 0.f);
+                    const double sc = 1e30 / max(s[k], 1e-30);
+                    for (int l = 0; l < nb; ++l)
+                        for (int y = 0; y < 8; ++y) pr[B[l] + y] = (float)((double)z[l * 8 + y] * b[(size_t)k * ld + B[l] + y] * sc);
+                }
             }
             if (!a)
                 for (int k = k0 + 1; k <= N; ++k)
@@ -2146,6 +2213,140 @@ vector<int> priced(double G, double w, double tEnd) {
         for (int k = le[v]; k <= te[v]; ++k) x = min(x, P.c * (P.pin[v] * P.Ts[k - 1] + P.O[v] * P.Ps[k]));
         P.pi[v] = x;
     }
+    // Direct predecessors of v: bitset words pm[po[v] .. po[v+1]); successors: sq[qo[v] .. qo[v+1]).
+    vector<int> po(N + 1), qo(N + 1), sq;
+    vector<pair<int, uint64_t>> pm;
+    vector<vector<int>> rel(N + 2), inc(N);  // agents by tl; arcs at each agent
+    auto red = [](int u, int v) { return (anc[v] & desc_[u]).any(); };  // u → v follows from other arcs
+    // Precedence multipliers (13s, IM-68) mu_uv(k') ≥ 0, k' in [r0, r1] = [max(lo_v, 1), hi_u], on the reduced arcs u → v whose range
+    // is not empty. Constraint C_v(k') ≤ C_u(k' − 1), C_a(k) = 1 − x_a + the visits of a at k0 < j ≤ k in the last forward pass.
+    // The node (j, a) costs A_a(j) more: Σ over in-arcs of Σ_{k' ≥ j} mu − Σ over out-arcs of Σ_{k' > j} mu. A state at level k pays
+    // pe = pi + PR_PCW·δ(k) per unplaced agent, δ_a(k) = Σ_out T(k) − Σ_in T(k), T(k) = Σ_{k' > k} mu (suf: per-arc suffix sums).
+    struct Arc {
+        int u, v, r0, r1, off;
+    };
+    vector<Arc> arcs;
+    ll sumR = 0;
+    for (int i = 0; i < N; ++i) {
+        const int v = eo[i];
+        uint64_t mk[8] = {};
+        for (int u : preds[v])
+            if (!red(u, v)) mk[er[u] >> 6] |= 1ULL << (er[u] & 63);
+        for (int a = 0; a < NW; ++a)
+            if (mk[a]) pm.push_back({a, mk[a]});
+        for (int s : succs[v])
+            if (!red(v, s)) {
+                const int w = er[s], r0 = max(le[w], 1);
+                sq.push_back(w);
+                if (r0 <= te[i]) inc[i].push_back((int)arcs.size()), inc[w].push_back((int)arcs.size()), arcs.push_back({i, w, r0, te[i], (int)sumR}), sumR += te[i] - r0 + 1;
+            }
+        po[i + 1] = (int)pm.size(), qo[i + 1] = (int)sq.size(), rel[le[i]].push_back(i);
+    }
+    const bool pmOn = PR_PM > 0;  // M ≤ 5000: sumR ≤ 2.5M, 30 MB
+    const int S = N + 2;
+    vector<float> mu, dmu, suf;  // multipliers, momentum, suffix sums
+    vector<double> Ca, pe;
+    vector<char> xd(N, 0), nd;  // x reached 0; ends of open arcs
+    if (pmOn) mu.assign(sumR, 0), dmu = suf = mu, Ca.assign((size_t)N * S, 0), P.Am = Ca, P.useA = P.keepP = true;
+    [[maybe_unused]] int nPre = 0, nMu = 0, nR2 = 0, nR1 = 0;
+    [[maybe_unused]] double muT = 0;
+    auto rowA = [&](int b, double *A) {  // A_b, from its open arcs in arc order
+        fill(A, A + S, 0.0);
+        for (int j : inc[b]) {
+            const Arc &e = arcs[j];
+            if (P.x[e.u] > 0 && P.x[e.v] > 0)
+                for (int kk = max(e.r0, P.k0 + 1); kk <= e.r1; ++kk) {
+                    const double m = mu[e.off + kk - e.r0];
+                    if (e.v == b) A[kk] += m;
+                    else A[kk - 1] -= m;
+                }
+        }
+        for (int j = N; j >= 0; --j) A[j] += A[j + 1];
+    };
+    auto timed = [&](auto f) {  // counted as pricing time
+        const double t0 = elapsed();
+        f();
+        const double dt = elapsed() - t0;
+        P.all += dt, P.sec += dt, muT += dt;
+    };
+    auto muStep = [&]() {  // from the last forward pass's visits; then A
+        timed([&]() {
+            const int k0 = P.k0, L = P.ld;
+            nd.assign(N, 0);
+            for (const Arc &e : arcs)
+                if (P.x[e.u] > 0 && P.x[e.v] > 0 && max(e.r0, k0 + 1) <= e.r1) nd[e.u] = nd[e.v] = 1;
+            for (int i = 0; i < P.m; ++i)
+                if (nd[P.id[i]]) {
+                    double c = 1 - P.x[P.id[i]], *C = &Ca[(size_t)P.id[i] * S];
+                    C[k0] = c;
+                    for (int j = k0 + 1; j <= N; ++j) c += P.pmg[(size_t)j * L + i], C[j] = c;
+                }
+            const double ce = PR_PE * P.t;
+            for (const Arc &e : arcs)
+                if (P.x[e.u] > 0 && P.x[e.v] > 0) {
+                    const double *Cv = &Ca[(size_t)e.v * S], *Cu = &Ca[(size_t)e.u * S];
+                    double sa = 0;
+                    for (int kk = e.r1, b0 = e.off - e.r0; kk >= max(e.r0, k0 + 1); --kk) {
+                        float &m = mu[b0 + kk], &dd = dmu[b0 + kk];
+                        const float o = m;
+                        dd = (float)(PR_PMU * dd + ce * (Cv[kk] - Cu[kk - 1])), m = max(0.f, (float)(m + dd)), dd = m - o;
+                        sa += m, suf[b0 + kk] = (float)sa;
+                    }
+                }
+            for (int b = 0; b < N; ++b) rowA(b, &P.Am[(size_t)b * S]);
+            P.addSet = -1, ++nMu;
+        });
+    };
+    auto drop = [&]() {  // arcs with an end whose x reached 0: redo the rows of their other ends
+        timed([&]() {
+            vector<int> af;
+            for (int a = 0; a < N; ++a)
+                if (!xd[a] && !(P.x[a] > 0)) {
+                    xd[a] = 1;
+                    for (int j : inc[a]) af.push_back(arcs[j].u ^ arcs[j].v ^ a);
+                }
+            sort(af.begin(), af.end()), af.erase(unique(af.begin(), af.end()), af.end());
+            for (int b : af)
+                if (!xd[b]) rowA(b, &P.Am[(size_t)b * S]), P.dirtyAg.push_back(b);
+        });
+    };
+    auto effP = [&](int k) {
+        pe = P.pi;
+        if (pmOn)
+            for (const Arc &e : arcs) {
+                const int lo = max(e.r0, k + 1);
+                if (P.x[e.u] > 0 && P.x[e.v] > 0 && lo <= e.r1) pe[e.u] += PR_PCW * (double)suf[e.off + lo - e.r0], pe[e.v] -= PR_PCW * (double)suf[e.off + lo - e.r0];
+            }
+    };
+#ifdef LOCAL
+#ifdef PR_CHK
+    ll ckA = 0, ckAB = 0, ckE = 0, ckEB = 0;
+    auto chkA = [&]() {  // A from scratch, over all arcs in order (buildA of the lab)
+        if (!pmOn) return;
+        vector<double> A2((size_t)N * S, 0.0);
+        for (const Arc &e : arcs)
+            if (P.x[e.u] > 0 && P.x[e.v] > 0)
+                for (int kk = max(e.r0, P.k0 + 1); kk <= e.r1; ++kk) A2[(size_t)e.v * S + kk] += mu[e.off + kk - e.r0], A2[(size_t)e.u * S + kk - 1] -= mu[e.off + kk - e.r0];
+        for (int a = 0; a < N; ++a)
+            if (P.x[a] > 0)
+                for (int j = N; j > P.k0; --j) A2[(size_t)a * S + j] += A2[(size_t)a * S + j + 1], ++ckA, ckAB += A2[(size_t)a * S + j] != P.Am[(size_t)a * S + j];
+    };
+    auto chkE = [&](int k) {  // pe from direct sums of mu
+        vector<double> p2 = P.pi, ab(N, 0);
+        if (pmOn)
+            for (const Arc &e : arcs)
+                if (P.x[e.u] > 0 && P.x[e.v] > 0) {
+                    double T = 0;
+                    for (int kk = max(e.r0, k + 1); kk <= e.r1; ++kk) T += mu[e.off + kk - e.r0];
+                    p2[e.u] += PR_PCW * T, p2[e.v] -= PR_PCW * T, ab[e.u] += fabs(T), ab[e.v] += fabs(T);
+                }
+        for (int v = 0; v < N; ++v) ++ckE, ckEB += fabs(p2[v] - pe[v]) > 1e-6 * (1 + ab[v]);
+    };
+#else
+    auto chkA = []() {};
+    auto chkE = [](int) {};
+#endif
+#endif
     vector<double> d(N, 0);
     [[maybe_unused]] double err = 0;
     int its = PR_ITS;
@@ -2159,23 +2360,17 @@ vector<int> priced(double G, double w, double tEnd) {
         if (!it) its = max(10, min(its, (int)(0.25 * (tEnd - elapsed()) / P.sec)));
 #endif
         err = P.step(d, 0.1, 0.8);
+        if (pmOn) {
+            muStep(), ++nPre;
+#ifdef LOCAL
+            chkA();
+#endif
+        }
     }
-    // Direct predecessors of v: bitset words pm[po[v] .. po[v+1]); successors: sq[qo[v] .. qo[v+1]).
-    vector<int> po(N + 1), qo(N + 1), sq;
-    vector<pair<int, uint64_t>> pm;
-    vector<vector<int>> rel(N + 2);  // agents by tl
-    auto red = [](int u, int v) { return (anc[v] & desc_[u]).any(); };  // u → v follows from other arcs
-    for (int i = 0; i < N; ++i) {
-        const int v = eo[i];
-        uint64_t mk[8] = {};
-        for (int u : preds[v])
-            if (!red(u, v)) mk[er[u] >> 6] |= 1ULL << (er[u] & 63);
-        for (int a = 0; a < NW; ++a)
-            if (mk[a]) pm.push_back({a, mk[a]});
-        for (int s : succs[v])
-            if (!red(v, s)) sq.push_back(er[s]);
-        po[i + 1] = (int)pm.size(), qo[i + 1] = (int)sq.size(), rel[le[i]].push_back(i);
-    }
+    effP(0);
+#ifdef LOCAL
+    chkE(0);
+#endif
     mt19937_64 zr(12345);
     vector<uint64_t> zb(N), zl(N);
     for (int v = 0; v < N; ++v) zb[v] = zr(), zl[v] = zr();
@@ -2281,7 +2476,7 @@ vector<int> priced(double G, double w, double tEnd) {
     St s0{};
     s0.last = N;
     for (int i = 0; i < N; ++i) {
-        s0.ue[i >> 6] |= 1ULL << (i & 63), ++s0.nu[i >> 6], s0.g += P.pi[i], s0.pu += P.pin[i];
+        s0.ue[i >> 6] |= 1ULL << (i & 63), ++s0.nu[i >> 6], s0.g += pe[i], s0.pu += P.pin[i];
         if (po[i] == po[i + 1] && le[i] == 1) s0.av[i >> 6] |= 1ULL << (i & 63);
     }
 #ifdef FIXED_ITERS
@@ -2293,7 +2488,7 @@ vector<int> priced(double G, double w, double tEnd) {
     vector<uint32_t> tree;
     vector<size_t> lv(N + 2, 0);
     tree.reserve(min((size_t)W0 * N, (size_t)PR_TREE));
-    int Wb = W0, stamp = 0, rp = PR_RP, np = PR_NP;
+    int Wb = W0, stamp = 0, rp = PR_RP, np = PR_NP, nRep = 0;
     vector<uint64_t> hk(4 * W0 + 64, 0);  // hash, its low 12 bits replaced by the stamp
     vector<int> kb, kc, ra(n), rk(n, 0);
     vector<char> ok;
@@ -2360,7 +2555,7 @@ vector<int> priced(double G, double w, double tEnd) {
         for (int i = 0; i < P.m; ++i) {
             const int v = P.id[i];
             const double h = k < N ? -P.t * log(max(1e-37f, P.b[(size_t)k * P.ld + i])) : P.re[v];
-            co[v] = P.c * P.O[v], node[v] = (float)(h - P.pi[v] + cT * P.pin[v] + co[v] * (p0 - P.pin[v]) + (k == 1 ? P.rs[v] : 0)), avail[v] += node[v];
+            co[v] = P.c * P.O[v], node[v] = (float)(h - pe[v] + cT * P.pin[v] + co[v] * (p0 - P.pin[v]) + (k == 1 ? P.rs[v] : 0)), avail[v] += node[v];
         }
         act.clear(), lv[k] = tree.size();
         // As in construct(): phase 0 expands a sample of the parents to set the cut on the children's scores.
@@ -2477,7 +2672,7 @@ vector<int> priced(double G, double w, double tEnd) {
                 if (le[sq[j]] <= k) ready(sq[j]);
             for (int s : rel[k + 1]) ready(s);
             t.ph += ks[j].dq, t.pu -= P.pin[v], t.h ^= zb[v], t.last = v;
-            t.g += (p.last < N ? P.rc[(size_t)p.last * NS + v] : P.rs[v]) + P.c * P.O[v] * t.pu - P.pi[v] + (k == N ? P.re[v] : 0);
+            t.g += (p.last < N ? P.rc[(size_t)p.last * NS + v] : P.rs[v]) + P.c * P.O[v] * t.pu - pe[v] + (k == N ? P.re[v] : 0);
             tree.push_back((ks[j].t >> 9) << 9 | eo[v]);
             for (int a = 0; a < NW; ++a) un[a] |= t.ue[a], aa[a] |= t.av[a];
             ++lc[v], p0 = min(p0, t.pu);
@@ -2497,7 +2692,7 @@ vector<int> priced(double G, double w, double tEnd) {
         if (k % rp || k >= N - 2) continue;
         // New prices for the agents still unplaced, from (a sample of) the beam.
         const int z = (int)beam.size(), st = (z + 2047) / 2048;
-        const vector<double> old = P.pi;
+        const vector<double> old = pe;
         if (np == 1) P.step(d, PR_ETA, PR_MU);
         uint64_t cn[12][8] = {};  // bit-sliced counters: states with v unplaced
         int ns = 0;
@@ -2520,12 +2715,26 @@ vector<int> priced(double G, double w, double tEnd) {
         }
         reference(k);
         P.open(k);
+        // A mu step every PR_PR-th repricing: two passes, between them; one pass (PR_P1), after it and after effP.
+        const bool stp = pmOn && PR_PM > 1 && (np > 1 || PR_P1) && nRep++ % PR_PR == 0;
+        if (pmOn) drop();
+#ifdef LOCAL
+        chkA(), ++(np > 1 ? nR2 : nR1);
+#endif
+        P.keepP = stp;
         if (!P.pass(rp)) return {};
         if (np > 1) {
             P.step(d, PR_ETA, PR_MU);
+            if (stp) muStep();
             if (!P.pass(rp, false)) return {};
         }
-        for (int v = 0; v < N; ++v) dv[v] = P.pi[v] - old[v];
+        effP(k);
+        if (stp && np == 1) muStep();
+#ifdef LOCAL
+        chkE(k);
+        if (stp) chkA();
+#endif
+        for (int v = 0; v < N; ++v) dv[v] = pe[v] - old[v];
         float tab[64][256];  // Σ of the changes of pi by byte of ue
         for (int a = 0; a < NW * 8; ++a) {
             tab[a][0] = 0;
@@ -2576,6 +2785,11 @@ vector<int> priced(double G, double w, double tEnd) {
 #endif
     }
 #ifdef LOCAL
+    cerr << "S13 arcs " << arcs.size() << " sumR " << sumR << " on " << pmOn << " its " << its << " mu steps pre " << nPre << " beam " << nMu - nPre << " repricings 2-pass " << nR2 << " 1-pass " << nR1
+         << " mu time " << muT << "\n";
+#ifdef PR_CHK
+    cerr << "PR_CHK13 A " << ckA << " effP " << ckE << " add " << P.ckN << " mismatches " << ckAB + ckEB + P.ckB << "\n";
+#endif
     cerr << fixed << setprecision(6) << "priced: W " << W0 << " min " << wmin << " mean " << (int)(done / N) << " best pts " << bestP << " states " << beam.size() << " redo " << redos << " T " << P.t / 1000
         << " err " << err / N << " rp " << rp << " pricing " << sec0 << " + " << P.all - sec0 << " beam=" << elapsed() - t00 << " t=" << elapsed() << "\n";
 #endif

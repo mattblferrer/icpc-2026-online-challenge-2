@@ -217,23 +217,27 @@ for(int j=0;j<m;j+=8)x=_mm256_min_ps(x,_mm256_add_ps(_mm256_loadu_ps(a+j),_mm256
 for(int j=0;j<m;j+=8){const __m256 y=_mm256_add_ps(_mm256_loadu_ps(a+j),_mm256_loadu_ps(b+j));int k=_mm256_movemask_ps(_mm256_cmp_ps(y,x,_CMP_LT_OQ));if(k)_mm256_storeu_ps(t,y);
 for(;k;k&=k-1)o[n++]={t[__builtin_ctz(k)],j+__builtin_ctz(k)};}return n;}AVX void axpyP(float*out,float c,const float*g,const int*B,int nb){const __m256 x=_mm256_set1_ps(c);
 forn(l,nb)_mm256_storeu_ps(out+B[l],_mm256_fmadd_ps(x,_mm256_loadu_ps(g+l*8),_mm256_loadu_ps(out+B[l])));}struct Pricer{int k0=0,m=0,ld=0;double t=0,c=0;vf rc;vd rs,re;vi lo,hi;vd O,pin,pi,Ts,Ps;
-vd q,x,vis;vi id;float*Ks;vf K,Kb,nu,b,f;double all=0,sec=0,unit=0;vvi row[2],blk[2];bool few=false;int lastA=0;int left=0;void setT(double nt){t=nt,left=0,K.resize(rc.size());
-for(size_t i=0;i<K.size();++i)K[i]=rc[i]>1e8?0.f:max(1e-30f,expf((float)(-rc[i]/t)));}void open(int k){k0=k;if(left-- >0)return;few=false,id.clear();forn(v,N)if(x[v]>0||q[v]>0)id.pb(v);
-m=sz(id),ld=(m+15)& ~15;Kb.assign((size_t)m*ld+16,0),Ks=Kb.data();while((size_t)Ks&63)++Ks;forn(i,m)forn(j,m)Ks[(size_t)i*ld+j]=K[(size_t)id[i]*((N+7)& ~7)+id[j]];}bool pass(int rp=1,bool fwd=true){
-const double t0=elapsed();const size_t sz=(size_t)(N+1)*ld;const int a=few;lastA=a;nu.resize(sz),b.resize(sz),f.resize(sz);
-vf c0(ld),c1(ld),c2(ld),none(ld),as(ld),ae(ld),z(ld),out(ld+8),xn(ld),xs(ld),one(ld,1);vd s(N+1);vi l(ld,1<<20),h(ld,-1),act;vector<const float*>rows;forn(i,m){const int v=id[i];
-if(x[v]>0)l[i]=lo[v],h[i]=hi[v];c0[i]=(float)((pi[v]-c*pin[v]*Ts[k0])/t),c1[i]=(float)(c*pin[v]/t),c2[i]=(float)(c*O[v]/t);as[i]=(float)(-rs[v]/t),ae[i]=(float)(-re[v]/t);}
+vd q,x,vis;vi id;float*Ks;vf K,Kb,nu,b,f;double all=0,sec=0,unit=0;vvi row[2],blk[2];bool few=false;int lastA=0;int left=0;bool useA=false,keepP=false;int addSet= -1;vd Am;vf addM,pmg;vi dirtyAg,pos;
+void setT(double nt){t=nt,left=0,addSet= -1,K.resize(rc.size());for(size_t i=0;i<K.size();++i)K[i]=rc[i]>1e8?0.f:max(1e-30f,expf((float)(-rc[i]/t)));}void open(int k){k0=k;if(left-- >0)return;
+few=false,id.clear();forn(v,N)if(x[v]>0||q[v]>0)id.pb(v);m=sz(id),ld=(m+15)& ~15,addSet= -1,pos.assign(N,-1);forn(i,m)pos[id[i]]=i;Kb.assign((size_t)m*ld+16,0),Ks=Kb.data();while((size_t)Ks&63)++Ks;
+forn(i,m)forn(j,m)Ks[(size_t)i*ld+j]=K[(size_t)id[i]*((N+7)& ~7)+id[j]];}bool pass(int rp=1,bool fwd=true){const double t0=elapsed();const size_t sz=(size_t)(N+1)*ld;const int a=few;lastA=a;
+nu.resize(sz),b.resize(sz),f.resize(sz);vf c0(ld),c1(ld),c2(ld),none(ld),as(ld),ae(ld),z(ld),out(ld+8),xn(ld),xs(ld),one(ld,1);vd s(N+1);vi l(ld,1<<20),h(ld,-1),act;vector<const float*>rows;forn(i,m){
+const int v=id[i];if(x[v]>0)l[i]=lo[v],h[i]=hi[v];c0[i]=(float)((pi[v]-c*pin[v]*Ts[k0])/t),c1[i]=(float)(c*pin[v]/t),c2[i]=(float)(c*O[v]/t);as[i]=(float)(-rs[v]/t),ae[i]=(float)(-re[v]/t);}
 auto add=[&](int a,int k,int i){row[a][k].pb(i);if(blk[a][k].empty()||blk[a][k].back()!=(i& ~7))blk[a][k].pb(i& ~7);};if(!a){forn(y,2){row[y].resize(N+1),blk[y].resize(N+1);
-for(int k=0;k<=N;++k)row[y][k].clear(),blk[y][k].clear();}forn(i,m)for(int k=max(k0+1,l[i]);k<=min(N,h[i]);++k)add(0,k,i);}auto bad=[&](){return a&&(few=false,pass(rp,fwd));};for(int k=k0+1;k<=N;++k)
-nodeRow(k==1?as.data():k==N?ae.data():none.data(),c0.data(),c1.data(),c2.data(),l.data(),h.data(),k,(float)(Ts[k-1]-Ts[k0]),(float)Ps[k],blk[a][k].data(),(int)blk[a][k].size(),&nu[(size_t)k*ld]);
-fill(&b[(size_t)N*ld],&b[(size_t)N*ld]+ld,1.f);auto from=[&](int k){act.clear(),rows.clear();if(k>k0+rp+3||(k>k0&& !a))act=row[a][k];else forn(i,m)if(k==k0?q[id[i]]>0:l[i]<=k&&k<=h[i])act.pb(i);
-for(int i:act)rows.pb(&Ks[(size_t)i*ld]);};for(int k=N-1;k>=max(1,k0);--k){float*bk= &b[(size_t)k*ld];const vi &B=blk[a][k+1];const int nb=sz(B);
-if(!(mulMax(z.data(),bk+ld,&nu[(size_t)(k+1)*ld],B.data(),nb)>0))return bad();from(k);gemv(rows.data(),sz(rows),z.data(),B.data(),nb,out.data());float mx=0;
-for(size_t i=0;i<act.size();++i)mx=max(mx,out[i]);if(!(mx>0))return bad();fill(bk,bk+ld,0.f);for(size_t i=0;i<act.size();++i)bk[act[i]]=out[i]/mx;}if(fwd){if(k0){float mx=0,*fk= &f[(size_t)k0*ld];
-forn(i,m)mx=max(mx,fk[i]=(float)q[id[i]]/max(b[(size_t)k0*ld+i],1e-30f));forn(i,m)fk[i]/=mx;}for(int k=k0+1;k<=N;++k){float*fk= &f[(size_t)k*ld];const vi &B=blk[a][k];const int nb=sz(B);
-const float*u=one.data();if(k>1){from(k-1);for(size_t i=0;i<act.size();++i)out[i]=fk[act[i]-ld];gemvT(rows.data(),out.data(),sz(rows),B.data(),nb,z.data());forn(y,nb)copy(&z[y*8],&z[y*8]+8,fk+B[y]);
-u=fk;}if(!(mulMax(z.data(),u,&nu[(size_t)k*ld],B.data(),nb)>0))return bad();forn(y,nb)copy(&z[y*8],&z[y*8]+8,fk+B[y]);
-s[k]=addVisits(z.data(),&b[(size_t)k*ld],B.data(),nb,k>k0+4*rp?xs.data():xn.data());}if(!a)for(int k=k0+1;k<=N;++k)for(int i:row[0][k])
+for(int k=0;k<=N;++k)row[y][k].clear(),blk[y][k].clear();}forn(i,m)for(int k=max(k0+1,l[i]);k<=min(N,h[i]);++k)add(0,k,i);}auto bad=[&](){return a&&(few=false,pass(rp,fwd));};
+const float nit=(float)(-1/t);auto val=[&](int i,int k){return(float)Am[(size_t)id[i]*(N+2)+k]*nit+(k==1?as[i]:k==N?ae[i]:0.f);};if(useA){addM.resize(sz);if(addSet<0){for(int B0=0;B0<m;B0+=8){
+int k1=1<<20,k2= -1;fore(i,B0,B0+8&&i<m)k1=min(k1,l[i]),k2=max(k2,h[i]);for(int k=max(k1,k0+1);k<=min(k2,N);++k)forn(y,8)addM[(size_t)k*ld+B0+y]=B0+y<m?val(B0+y,k):0.f;}addSet=0;}else
+for(int v:dirtyAg){const int i=pos[v];if(i>=0&&x[v]>0)for(int k=max(k0+1,l[i]);k<=min(N,h[i]);++k)addM[(size_t)k*ld+i]=val(i,k);}dirtyAg.clear();}if(keepP&&fwd)pmg.resize(sz);for(int k=k0+1;k<=N;++k)
+nodeRow(useA? &addM[(size_t)k*ld]:k==1?as.data():k==N?ae.data():none.data(),c0.data(),c1.data(),c2.data(),l.data(),h.data(),k,
+(float)(Ts[k-1]-Ts[k0]),(float)Ps[k],blk[a][k].data(),(int)blk[a][k].size(),&nu[(size_t)k*ld]);fill(&b[(size_t)N*ld],&b[(size_t)N*ld]+ld,1.f);auto from=[&](int k){act.clear(),rows.clear();
+if(k>k0+rp+3||(k>k0&& !a))act=row[a][k];else forn(i,m)if(k==k0?q[id[i]]>0:l[i]<=k&&k<=h[i])act.pb(i);for(int i:act)rows.pb(&Ks[(size_t)i*ld]);};for(int k=N-1;k>=max(1,k0);--k){
+float*bk= &b[(size_t)k*ld];const vi &B=blk[a][k+1];const int nb=sz(B);if(!(mulMax(z.data(),bk+ld,&nu[(size_t)(k+1)*ld],B.data(),nb)>0))return bad();from(k);
+gemv(rows.data(),sz(rows),z.data(),B.data(),nb,out.data());float mx=0;for(size_t i=0;i<act.size();++i)mx=max(mx,out[i]);if(!(mx>0))return bad();fill(bk,bk+ld,0.f);
+for(size_t i=0;i<act.size();++i)bk[act[i]]=out[i]/mx;}if(fwd){if(k0){float mx=0,*fk= &f[(size_t)k0*ld];forn(i,m)mx=max(mx,fk[i]=(float)q[id[i]]/max(b[(size_t)k0*ld+i],1e-30f));forn(i,m)fk[i]/=mx;}
+for(int k=k0+1;k<=N;++k){float*fk= &f[(size_t)k*ld];const vi &B=blk[a][k];const int nb=sz(B);const float*u=one.data();if(k>1){from(k-1);for(size_t i=0;i<act.size();++i)out[i]=fk[act[i]-ld];
+gemvT(rows.data(),out.data(),sz(rows),B.data(),nb,z.data());forn(y,nb)copy(&z[y*8],&z[y*8]+8,fk+B[y]);u=fk;}if(!(mulMax(z.data(),u,&nu[(size_t)k*ld],B.data(),nb)>0))return bad();
+forn(y,nb)copy(&z[y*8],&z[y*8]+8,fk+B[y]);s[k]=addVisits(z.data(),&b[(size_t)k*ld],B.data(),nb,k>k0+4*rp?xs.data():xn.data());if(keepP){float*pr= &pmg[(size_t)k*ld];fill(pr,pr+ld,0.f);
+const double sc=1e30/max(s[k],1e-30);forn(l,nb)forn(y,8)pr[B[l]+y]=(float)((double)z[l*8+y]*b[(size_t)k*ld+B[l]+y]*sc);}}if(!a)for(int k=k0+1;k<=N;++k)for(int i:row[0][k])
 if(1e30*f[(size_t)k*ld+i]*b[(size_t)k*ld+i]>=s[k]*1e-5*min((double)xs[i],x[id[i]]))add(1,k,i);forn(i,m)vis[id[i]]=xn[i]+xs[i];if(!a)few=true,left=4;}const double dt=elapsed()-t0;
 all+=dt,sec=0.95*sec+dt,unit=0.95*unit+(fwd+1)*(N-k0);return true;}double step(vd &d,double eta,double mu){double e=0;forn(v,N)if(x[v]>0){e+=fabs(vis[v]-x[v]);
 d[v]=mu*d[v]-eta*t*max(-30.0,min(30.0,log(max(vis[v],1e-30)/x[v])));pi[v]+=d[v];}return e;}};vi priced(double G,double w,double tEnd){[[maybe_unused]]const double t00=elapsed();buildAssign(G);
@@ -244,11 +248,22 @@ P.pi.assign(N,0),P.Ts.assign(N+1,0),P.Ps.assign(N+1,0),P.q.assign(N,0),P.x.assig
 P.rs[i]=max(0.0,asg.A[(size_t)N*n+u]),P.re[i]=max(0.0,asg.A[(size_t)u*n+N]),P.O[i]=(double)O[u],P.pin[i]=(double)pin[u];forn(j,N)P.rc[(size_t)i*((N+7)& ~7)+j]=(float)max(0.0,asg.A[(size_t)u*n+eo[j]]);
 }auto reference=[&](int k){double a=0;vd xo(N+2,0),yo(N+2,0);forn(v,N)a+=P.O[v]*(1-P.x[v]);double pos=k;for(int v:so)for(double r=P.x[v];r>1e-9;){const int j=min(N,(int)floor(pos+1e-9)+1);
 const double y=j==N?r:min(r,max(1e-9,j-pos));xo[j]+=y*P.O[v],yo[j]+=y*P.pin[v],pos+=y,r-=y;}P.Ts[k]=a,P.Ps[N]=0;for(int j=k+1;j<=N;++j)P.Ts[j]=P.Ts[j-1]+xo[j];
-for(int j=N;j>k;--j)P.Ps[j-1]=P.Ps[j]+yo[j];};reference(0);forn(v,N){double x=1e300;for(int k=le[v];k<=te[v];++k)x=min(x,P.c*(P.pin[v]*P.Ts[k-1]+P.O[v]*P.Ps[k]));P.pi[v]=x;}vd d(N,0);
-[[maybe_unused]]double err=0;int its=60;for(int it=0;;++it){const double t=2.3*1000*pow(5.0,1-min(1.0,floor(8*it/(0.6*its))/8));if(t!=P.t)P.setT(t),P.open(0);if(!(it%3))P.few=false;
-if(!P.pass())return{};if(it>=its)break;if(!it)its=max(10,min(its,(int)(0.25*(tEnd-elapsed())/P.sec)));err=P.step(d,0.1,0.8);}vi po(N+1),qo(N+1),sq;vector<pair<int,uint64_t>>pm;vvi rel(N+2);
-auto red=[](int u,int v){return(anc[v]&desc_[u]).any();};forn(i,N){const int v=eo[i];uint64_t mk[8]={};for(int u:preds[v])if(!red(u,v))mk[er[u]>>6]|=1ULL<<(er[u]&63);forn(a,NW)
-if(mk[a])pm.pb({a,mk[a]});for(int s:succs[v])if(!red(v,s))sq.pb(er[s]);po[i+1]=sz(pm),qo[i+1]=sz(sq),rel[le[i]].pb(i);}mt19937_64 zr(12345);vector<uint64_t>zb(N),zl(N);forn(v,N)zb[v]=zr(),zl[v]=zr();
+for(int j=N;j>k;--j)P.Ps[j-1]=P.Ps[j]+yo[j];};reference(0);forn(v,N){double x=1e300;for(int k=le[v];k<=te[v];++k)x=min(x,P.c*(P.pin[v]*P.Ts[k-1]+P.O[v]*P.Ps[k]));P.pi[v]=x;}vi po(N+1),qo(N+1),sq;
+vector<pair<int,uint64_t>>pm;vvi rel(N+2),inc(N);auto red=[](int u,int v){return(anc[v]&desc_[u]).any();};struct Arc{int u,v,r0,r1,off;};vector<Arc>arcs;ll sumR=0;forn(i,N){const int v=eo[i];
+uint64_t mk[8]={};for(int u:preds[v])if(!red(u,v))mk[er[u]>>6]|=1ULL<<(er[u]&63);forn(a,NW)if(mk[a])pm.pb({a,mk[a]});for(int s:succs[v])if(!red(v,s)){const int w=er[s],r0=max(le[w],1);sq.pb(w);
+if(r0<=te[i])inc[i].pb(sz(arcs)),inc[w].pb(sz(arcs)),arcs.pb({i,w,r0,te[i],(int)sumR}),sumR+=te[i]-r0+1;}po[i+1]=sz(pm),qo[i+1]=sz(sq),rel[le[i]].pb(i);}const bool pmOn=2>0;const int S=N+2;
+vf mu,dmu,suf;vd Ca,pe;vc xd(N,0),nd;if(pmOn)mu.assign(sumR,0),dmu=suf=mu,Ca.assign((size_t)N*S,0),P.Am=Ca,P.useA=P.keepP=true;[[maybe_unused]]int nPre=0,nMu=0,nR2=0,nR1=0;
+[[maybe_unused]]double muT=0;auto rowA=[&](int b,double*A){fill(A,A+S,0.0);for(int j:inc[b]){const Arc&e=arcs[j];if(P.x[e.u]>0&&P.x[e.v]>0)for(int kk=max(e.r0,P.k0+1);kk<=e.r1;++kk){
+const double m=mu[e.off+kk-e.r0];if(e.v==b)A[kk]+=m;else A[kk-1]-=m;}}for(int j=N;j>=0;--j)A[j]+=A[j+1];};auto timed=[&](auto f){const double t0=elapsed();f();const double dt=elapsed()-t0;
+P.all+=dt,P.sec+=dt,muT+=dt;};auto muStep=[&](){timed([&](){const int k0=P.k0,L=P.ld;nd.assign(N,0);for(const Arc&e:arcs)if(P.x[e.u]>0&&P.x[e.v]>0&&max(e.r0,k0+1)<=e.r1)nd[e.u]=nd[e.v]=1;forn(i,P.m)
+if(nd[P.id[i]]){double c=1-P.x[P.id[i]],*C= &Ca[(size_t)P.id[i]*S];C[k0]=c;for(int j=k0+1;j<=N;++j)c+=P.pmg[(size_t)j*L+i],C[j]=c;}const double ce=0.0005*P.t;for(const Arc&e:arcs)
+if(P.x[e.u]>0&&P.x[e.v]>0){const double*Cv= &Ca[(size_t)e.v*S],*Cu= &Ca[(size_t)e.u*S];double sa=0;for(int kk=e.r1,b0=e.off-e.r0;kk>=max(e.r0,k0+1);--kk){float&m=mu[b0+kk],&dd=dmu[b0+kk];
+const float o=m;dd=(float)(0.5*dd+ce*(Cv[kk]-Cu[kk-1])),m=max(0.f,(float)(m+dd)),dd=m-o;sa+=m,suf[b0+kk]=(float)sa;}}forn(b,N)rowA(b,&P.Am[(size_t)b*S]);P.addSet= -1,++nMu;});};auto drop=[&](){
+timed([&](){vi af;forn(a,N)if(!xd[a]&& !(P.x[a]>0)){xd[a]=1;for(int j:inc[a])af.pb(arcs[j].u^arcs[j].v^a);}sort(all(af)),af.erase(unique(all(af)),af.end());for(int b:af)
+if(!xd[b])rowA(b,&P.Am[(size_t)b*S]),P.dirtyAg.pb(b);});};auto effP=[&](int k){pe=P.pi;if(pmOn)for(const Arc&e:arcs){const int lo=max(e.r0,k+1);
+if(P.x[e.u]>0&&P.x[e.v]>0&&lo<=e.r1)pe[e.u]+=1*(double)suf[e.off+lo-e.r0],pe[e.v]-=1*(double)suf[e.off+lo-e.r0];}};vd d(N,0);[[maybe_unused]]double err=0;int its=60;for(int it=0;;++it){
+const double t=2.3*1000*pow(5.0,1-min(1.0,floor(8*it/(0.6*its))/8));if(t!=P.t)P.setT(t),P.open(0);if(!(it%3))P.few=false;if(!P.pass())return{};if(it>=its)break;
+if(!it)its=max(10,min(its,(int)(0.25*(tEnd-elapsed())/P.sec)));err=P.step(d,0.1,0.8);if(pmOn){muStep(),++nPre;}}effP(0);mt19937_64 zr(12345);vector<uint64_t>zb(N),zl(N);forn(v,N)zb[v]=zr(),zl[v]=zr();
 struct St{uint64_t ue[8],av[8];unsigned char nu[8];int last;uint64_t h;double g,pu;ll ph;};struct Key{double sc;uint64_t h;uint32_t t;int dq;};const bool qOn=3>0||1>0;struct QE{int u,w;};
 vector<vector<QE>>oi(N),oo(N),mq(N),rq(N);vll cv(N,0),cl(N,0),sv(N,0);ll svx=0;if(qOn){const int m=P.m,L=P.ld,A=P.lastA;vf M((size_t)m*L,0.f),g(L+8),out(L+8);vector<const float*>rows;vi us;
 for(int k=2;k<=N;++k){const vi &B=P.blk[A][k];const int nb=sz(B);const float*fk= &P.f[(size_t)(k-1)*L],*nk= &P.nu[(size_t)k*L],*bk= &P.b[(size_t)k*L];forn(l,nb)
@@ -261,8 +276,8 @@ partial_sort(c.begin(),c.begin()+p,c.end(),[](const pair<float,int> &a,const pai
 const int w=(int)llround(P.t*a*c[z].first/x*256.0);if(w>0)(y?oo:oi)[P.id[j]].pb({P.id[c[z].second],w});}}forn(v,N){for(const QE&e:oi[v])mq[v].pb(e),rq[e.u].pb({v,e.w}),cl[e.u]+=e.w,sv[v]+=e.w;
 for(const QE&e:oo[v])mq[v].pb(e),mq[e.u].pb({v,e.w}),cv[e.u]+=e.w,sv[v]+=e.w;}forn(v,N)svx=max(svx,sv[v]);}auto plw=[](const St&s,const vector<QE> &e){ll a=0;
 for(const QE&x:e)a+=x.w& -(int)(~s.ue[x.u>>6]>>(x.u&63)&1);return a;};auto aOf=[&](const St&s){return s.last<N?cl[s.last]-plw(s,rq[s.last]):0LL;};St s0{};s0.last=N;forn(i,N){
-s0.ue[i>>6]|=1ULL<<(i&63),++s0.nu[i>>6],s0.g+=P.pi[i],s0.pu+=P.pin[i];if(po[i]==po[i+1]&&le[i]==1)s0.av[i>>6]|=1ULL<<(i&63);}const int W0=131072;(void)w;vector<uint32_t>tree;vector<size_t>lv(N+2,0);
-tree.reserve(min((size_t)W0*N,(size_t)5000000));int Wb=W0,stamp=0,rp=1,np=2;vector<uint64_t>hk(4*W0+64,0);vi kb,kc,ra(n),rk(n,0);vc ok;vector<St>beam{s0},nb;beam.reserve(W0),nb.reserve(W0);
+s0.ue[i>>6]|=1ULL<<(i&63),++s0.nu[i>>6],s0.g+=pe[i],s0.pu+=P.pin[i];if(po[i]==po[i+1]&&le[i]==1)s0.av[i>>6]|=1ULL<<(i&63);}const int W0=131072;(void)w;vector<uint32_t>tree;vector<size_t>lv(N+2,0);
+tree.reserve(min((size_t)W0*N,(size_t)5000000));int Wb=W0,stamp=0,rp=1,np=2,nRep=0;vector<uint64_t>hk(4*W0+64,0);vi kb,kc,ra(n),rk(n,0);vc ok;vector<St>beam{s0},nb;beam.reserve(W0),nb.reserve(W0);
 vector<Key>ks;vector<pair<uint64_t,int>>k2;vector<Cd>act;const vf zero(N+8,0);const int NS=(N+7)& ~7;vf node(NS),avail(NS),gap(n,8000.f);vd co(N),dv(N),sum(W0+1);vi lc(n),sm(W0+1,0);
 uint64_t un[8]={},aa[8]={};double p0=s0.pu;forn(a,8)aa[a]=s0.av[a];const double tb=elapsed();if(tb>tEnd-0.2)return{};[[maybe_unused]]auto priceTime=[&](int k,int r){double s=0;
 for(int j=(k/r+1)*r;j<N-2;j+=r)s+=(np+1)*P.sec/P.unit*(N-j);return s;};[[maybe_unused]]double done=0,rT=0,rP=0,lastP=0,tl0=tb,sec0=P.all;[[maybe_unused]]int wmin=W0,redos=0;double use=1;
@@ -272,7 +287,7 @@ if(done>=8.0*W0||elapsed()-tb>0.05*(tEnd-tb))Wb=(int)max(128.0,min((double)W0,le
 fill(al.begin()+lv[k-1],al.end(),1);for(int l=k-1;l>1;--l)for(size_t i=lv[l],e=l<k-1?lv[l+1]:tree.size();i<e;++i)if(al[i])al[lv[l-1]+(tree[i]>>9)]=1;size_t w=0,p=0;fore(l,1,k){
 const size_t b=lv[l],e=l<k-1?lv[l+1]:tree.size(),o=w;for(size_t i=b;i<e;++i)if(al[i])id[i]=(uint32_t)(w-o),tree[w++]=(l>1?id[p+(tree[i]>>9)]<<9:0)|(tree[i]&511);p=b,lv[l]=o;}tree.resize(w);}int HB_=4;
 while((1<<HB_)<2*Wb)++HB_;const int nP=sz(beam);done+=nP,lastP=nP;p0-=1e-9;const double cT=P.c*P.Ts[k];forn(v,NS)node[v]=0,avail[v]=v<N&&(aa[v>>6]>>(v&63)&1)?0:1e30f;forn(i,P.m){const int v=P.id[i];
-const double h=k<N? -P.t*log(max(1e-37f,P.b[(size_t)k*P.ld+i])):P.re[v];co[v]=P.c*P.O[v],node[v]=(float)(h-P.pi[v]+cT*P.pin[v]+co[v]*(p0-P.pin[v])+(k==1?P.rs[v]:0)),avail[v]+=node[v];}
+const double h=k<N? -P.t*log(max(1e-37f,P.b[(size_t)k*P.ld+i])):P.re[v];co[v]=P.c*P.O[v],node[v]=(float)(h-pe[v]+cT*P.pin[v]+co[v]*(p0-P.pin[v])+(k==1?P.rs[v]:0)),avail[v]+=node[v];}
 act.clear(),lv[k]=tree.size();const int step=k<N?max(1,nP/64):1;double mg=1.3,cut;const int TOP=24;again:cut=1e300,ks.clear();forn(ph,2){for(int pi=0;pi<nP;pi+=ph?1:step){if(ph&&pi%step==0)continue;
 const St&s=beam[pi];int e= -1;forn(a,NW&&e<0)if(s.av[a])e=a*64+__builtin_ctzll(s.av[a]);if(e<0)continue;const int L=s.last;const float*rL=L<N? &P.rc[(size_t)L*NS]:zero.data();const ll AL=qOn?aOf(s):0;
 const double base=s.g-cT*s.pu+(double)s.ph*(1/256.0),dlo=(double)(AL-svx)*(1/256.0);const double lim=cut-base-dlo,dp=s.pu-p0;auto add=[&](double q,int v){double sc=base+q+co[v]*dp;ll dq=0;if(qOn){
@@ -290,15 +305,16 @@ size_t hi=slot(i);while((hk[hi]&4095)==(unsigned)stamp&&hk[hi]!=key)hi=(hi+1)&((
 nb.clear(),fill(un,un+8,0),fill(aa,aa+8,0),fill(all(lc),0),p0=1e300;forn(j,nk){if(!ok[j])continue;const St&p=beam[ks[j].t>>9];const int v=ks[j].t&511;nb.pb(p);St&t=nb.back();
 t.ue[v>>6]&= ~(1ULL<<(v&63)),t.av[v>>6]&= ~(1ULL<<(v&63)),--t.nu[v>>6];auto ready=[&](int s){fore(j,po[s],po[s+1])if(pm[j].second&t.ue[pm[j].first])return;t.av[s>>6]|=1ULL<<(s&63);};
 fore(j,qo[v],qo[v+1])if(le[sq[j]]<=k)ready(sq[j]);for(int s:rel[k+1])ready(s);t.ph+=ks[j].dq,t.pu-=P.pin[v],t.h^=zb[v],t.last=v;
-t.g+=(p.last<N?P.rc[(size_t)p.last*NS+v]:P.rs[v])+P.c*P.O[v]*t.pu-P.pi[v]+(k==N?P.re[v]:0);tree.pb((ks[j].t>>9)<<9|eo[v]);forn(a,NW)un[a]|=t.ue[a],aa[a]|=t.av[a];++lc[v],p0=min(p0,t.pu);}
-if(nb.empty())return{};use=max((double)i/(double)nb.size(),use*0.95);swap(beam,nb);if(k%rp||k>=N-2)continue;const int z=sz(beam),st=(z+2047)/2048;const vd old=P.pi;if(np==1)P.step(d,0.2,0.6);
+t.g+=(p.last<N?P.rc[(size_t)p.last*NS+v]:P.rs[v])+P.c*P.O[v]*t.pu-pe[v]+(k==N?P.re[v]:0);tree.pb((ks[j].t>>9)<<9|eo[v]);forn(a,NW)un[a]|=t.ue[a],aa[a]|=t.av[a];++lc[v],p0=min(p0,t.pu);}
+if(nb.empty())return{};use=max((double)i/(double)nb.size(),use*0.95);swap(beam,nb);if(k%rp||k>=N-2)continue;const int z=sz(beam),st=(z+2047)/2048;const vd old=pe;if(np==1)P.step(d,0.2,0.6);
 uint64_t cn[12][8]={};int ns=0;for(int j=0;j<z;j+=st,++ns){uint64_t y[8];copy(beam[j].ue,beam[j].ue+8,y);for(int l=0,go=1;l<12&&go;++l){uint64_t o=0;forn(a,8){const uint64_t c=cn[l][a]&y[a];
 cn[l][a]^=y[a],y[a]=c,o|=c;}go=o!=0;}}forn(v,N){int c=0;forn(l,12)c|=(int)(cn[l][v>>6]>>(v&63)&1)<<l;P.q[v]=lc[v]/(double)z,P.x[v]=un[v>>6]>>(v&63)&1?max((double)c,0.5)/ns:0;}reference(k);P.open(k);
-if(!P.pass(rp))return{};if(np>1){P.step(d,0.2,0.6);if(!P.pass(rp,false))return{};}forn(v,N)dv[v]=P.pi[v]-old[v];float tab[64][256];forn(a,NW*8){tab[a][0]=0;fore(y,1,256){
-const int v=a*8+__builtin_ctz(y);tab[a][y]=tab[a][y&(y-1)]+(v<N?dv[v]:0);}}const int G=min(k,2);forn(j,z){St&s=beam[j];double p=0;uint32_t a=j;forn(l,G){const uint32_t y=tree[lv[k-l]+a];
-p+=dv[er[y&511]],a=y>>9;}if(sm[a]!=k){double u=p;forn(w,NW){const uint64_t y=s.ue[w];const auto*T=tab+w*8;u+=((T[0][y&255]+T[1][y>>8&255])+(T[2][y>>16&255]+T[3][y>>24&255]))+
-((T[4][y>>32&255]+T[5][y>>40&255])+(T[6][y>>48&255]+T[7][y>>56]));}sm[a]=k,sum[a]=u;}s.g+=sum[a]-p;}}ld bestP= -1;vi perm(N),best;forn(i,sz(beam)){for(int j=N,q=i;j>=1;--j){
-const uint32_t t=tree[lv[j]+q];perm[j-1]=t&511,q=t>>9;}const Eval e=fullEval(perm);if(e.valid&&e.points>bestP)bestP=e.points,best=perm;}return best;}
+const bool stp=pmOn&&2>1&&(np>1||1)&&nRep++ %2==0;if(pmOn)drop();P.keepP=stp;if(!P.pass(rp))return{};if(np>1){P.step(d,0.2,0.6);if(stp)muStep();if(!P.pass(rp,false))return{};}effP(k);
+if(stp&&np==1)muStep();forn(v,N)dv[v]=pe[v]-old[v];float tab[64][256];forn(a,NW*8){tab[a][0]=0;fore(y,1,256){const int v=a*8+__builtin_ctz(y);tab[a][y]=tab[a][y&(y-1)]+(v<N?dv[v]:0);}}
+const int G=min(k,2);forn(j,z){St&s=beam[j];double p=0;uint32_t a=j;forn(l,G){const uint32_t y=tree[lv[k-l]+a];p+=dv[er[y&511]],a=y>>9;}if(sm[a]!=k){double u=p;forn(w,NW){const uint64_t y=s.ue[w];
+const auto*T=tab+w*8;u+=((T[0][y&255]+T[1][y>>8&255])+(T[2][y>>16&255]+T[3][y>>24&255]))+((T[4][y>>32&255]+T[5][y>>40&255])+(T[6][y>>48&255]+T[7][y>>56]));}sm[a]=k,sum[a]=u;}s.g+=sum[a]-p;}}
+ld bestP= -1;vi perm(N),best;forn(i,sz(beam)){for(int j=N,q=i;j>=1;--j){const uint32_t t=tree[lv[j]+q];perm[j-1]=t&511,q=t>>9;}const Eval e=fullEval(perm);
+if(e.valid&&e.points>bestP)bestP=e.points,best=perm;}return best;}
 #endif
 struct Anneal{double stop=4.7;double tm=1;bool restarts=true;ll iters=0;};vi anneal(const vi &start,const Anneal&as){if(N<2||elapsed()>=as.stop)return start;SAState cur;cur.initSA(start);
 if(cur.cost>B|| !fullEval(start).valid)return start;checkSA(cur,"start");FastRng R(0x9E3779B97F4A7C15ULL);if(TGT_PCT>0)buildCandidates((double)(QsumM+cur.Gm)*1e-3);setMoveMix();
