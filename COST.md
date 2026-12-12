@@ -13,6 +13,10 @@ Use `scripts/cost.py`:
 `python scripts/cost.py` with no arguments shows the current session's total. The script reads Claude Code's transcripts, including subagents, so Claude can run it itself.
 It slightly underestimates: background requests aren't logged (≈5% of Opus cost in a check against `/cost`), and WebSearch calls are estimated. Use `/cost` when an exact figure matters.
 
+## Total
+
+**$316.33** for the whole project so far (2026-12-13, 19a just started): Opus $304.66, Sonnet $11.38, Haiku $0.04, web searches ≈ $0.25. That is 3,922 requests from `python scripts/cost.py --all`, covering every transcript since the first session on 2026-12-10. It counts low by about 5%, so `/cost` would show about $330. Refresh it with the same command.
+
 ## Milestones
 
 Milestone numbers match PLAN.md §7.
