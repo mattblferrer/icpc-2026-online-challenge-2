@@ -15,7 +15,7 @@ It slightly underestimates: background requests aren't logged (≈5% of Opus cos
 
 ## Total
 
-**$323.72** for the whole project so far (2026-12-13, after M19's rejection and the review that followed): Opus $312.05, Sonnet $11.38, Haiku $0.04, web searches ≈ $0.25. That is 3,991 requests from `python scripts/cost.py --all`, covering every transcript since the first session on 2026-12-10. It counts low by about 5%, so `/cost` would show about $340. Refresh it with the same command.
+**$348.10** for the whole project so far (2026-12-13, after M22's rejection): Opus $336.21, Sonnet $11.60, Haiku $0.04, web searches ≈ $0.25. That is 4,268 requests from `python scripts/cost.py --all`, covering every transcript since the first session on 2026-12-10. It counts low by about 5%, so `/cost` would show about $365. Refresh it with the same command.
 
 ## Milestones
 
