@@ -177,6 +177,95 @@ What the results show:
 
 **Bottom line.** The SA is not near-optimal under constraints. It only looked converged because every check compared it with itself. With a planted reference it falls 4–9% short when a few agents have narrow intervals or there is sparse precedence. That is the most likely place for the 2.4% the top cluster has over us. M11 builds the reference bench first, then tests moves that pass pinned agents, soft constraints and a constraint-aware start against it.
 
+## 7. Round 4 (2026-12-13, after M22): where else to look
+
+**Question.** Six milestones in a row failed (M16, M18 to M22). Five of them tried to give the priced beam better per-state information, or feedback from a finished order. Is anything left outside that line?
+
+### 7.1 Where we stand
+
+- M17 scores 911.08 and is the final submission. Rank 50 is 912.0 (+0.10%), rank 1 is 914.7 (+0.40%) (F-73). The preliminary rank-50 line is probably 1 to 2 points above the typical run of the contestants near it (F-75).
+- On CF, 22 of 25 tests take the wide beam (F-45). 7 to 10 tests give the same score in every version (F-74). The other ≈ 15 tests (≈ 540 points) carry the gap: ≈ +0.67% there, if rank 1 matches us elsewhere.
+- Still moving: #10 (+0.41 since M13i) and #23 (+0.31), then #15, #14, #2 and #4. #6 swings by ≈ 1 point between runs, and #19's best run (M9) is +0.37 above today's.
+- For scale, one width doubling is worth ≈ +0.10% (+0.07% at 64k to 128k, E-152), so +0.67% is ≈ 100× our width, and speed doesn't buy it (F-64). The top's orders come from a different construction or search, or from a test structure we don't model.
+
+### 7.2 Where we fall short
+
+1. **The final orders are local optima for every neighbourhood we know.**
+   - Already known: window DP up to 14 (F-17, F-41), two-candidate segment exchange (E-54), swaps, block exchange and end rebuilds (E-145).
+   - New this round (E-196, F-79): exact multi-way reassignment of up to 128 non-adjacent agents, or 32 equal-length segments, to each other's slots, with every other agent kept in place. It found 0 improvements on 28 final orders. Moving one agent breaks two arcs worth 85 to 95 of 100, and the slots it could move to offer only random arcs.
+   - Two good orders share only a third of their arcs (E-143). The landscape is glassy: many optima of similar value, far apart. Improvements have to come from the construction.
+2. **The beam's guidance is exhausted along the line we've followed.**
+   - The score barely separates states (F-58).
+   - The missing information is specific to each state, and it costs more than the width it would replace (F-76).
+   - Better predictors still lost inside the beam (F-71).
+   - Feedback from a finished order failed in three forms (F-78).
+   - Every idea since 13q took its information from the relaxed paths.
+3. **The cost model was never a source of per-state signal.**
+   - How the beam prices the cost: the cost of the unplaced agents among themselves is the first-order Taylor term of the token cost around a reference that is an average over the beam's states (`reference()` in `main.cpp`). The cross term between the prefix and the unplaced agents is exact.
+   - What it misses: states whose unplaced sets differ in heavy-O or heavy-pin agents all get the second-order term wrong, and it isn't the same error for each.
+   - Size (rough estimate, 20 swapped agents): ≈ 0.006% of f at the edge cost scale, up to ≈ 0.05% with log-uniform O and pin. For comparison, the beam's scores spread by 0.02% and completions by 0.15% (E-153).
+   - Relevance to CF: #10 and #23, the CF tests that still move, matched edge or wide-cost families in E-85.
+4. **Our test distribution is our own.**
+   - Every local family has i.i.d. uniform S and R in thousandths, sometimes with a planted path.
+   - Two hints that CF's could differ:
+     - Sample 1 has integer S, R with two decimals and Q with one.
+     - The statement's story has agent roles (planners, retrievers, coders, reviewers, judges), which a generator could turn into role-structured S and R.
+   - We have never generated structured matrices. A regime where our method is weak could be on CF and invisible locally: round 3's self-reference trap, one level up. Probing CF is out (IR-1). Generating such families locally and looking for a regime where our method behaves differently is not.
+5. **The judge's CPU share is random.**
+   - M17's CPU time per test ranges from 3.0 to 4.6 s against a 4.7 s wall-clock stop, and one test can vary by 3 s between runs (#18 got 1.4 s in M13j).
+   - That is load on the judge: about 10% of compute is lost on average. There is nothing to fix (U-10), but it adds noise to every CF comparison (F-22).
+
+### 7.3 Literature notes
+
+- **The token cost is a minimum-latency (traveling repairman) cost.**
+  - The agent at position k pays pin · (L0 + Σ of the earlier O): weighted start times, with travel time O_u from u to any agent.
+  - The strongest heuristic for the minimum-latency problem is GILS-RVND (Silva et al. 2012). It evaluates moves in O(1) by concatenating subsequences, and with time windows the concatenation carries feasibility too.
+  - Our SA already has O(1) Δf, and its window check could become O(1) the same way. But the SA isn't where the gap is (F-69, IR-38).
+- **ng-path relaxation** (Baldacci, Mingozzi and Roberti 2011; Roberti and Mingozzi 2014 for the delivery-man problem, whose position-dependent cost is like ours; Bulhões, Sadykov and Uchoa 2017 for minimum latency).
+  - A relaxed path may revisit an agent only after it has left the agent's neighbourhood.
+  - Our relaxed paths revisit agents at 31% of positions (F-52), and few of those are immediate returns (5.4%, 13k). A memory of each agent's 8 best partners would remove the cycles inside clusters of good partners.
+  - Cost: the DP state gains a memory subset (up to 2^8 per node). That rules out repricing every level; a pre-beam correction at most.
+- **Two-sided beam search** (Libralesso et al., permutation flowshop, arXiv 2009.05800).
+  - Each state grows a prefix and a suffix, and the side to extend is chosen at every level.
+  - Our cost, windows and precedence all evaluate exactly on a suffix, because a suffix's T values follow from its set.
+  - The end-of-order loss would probably move to the junction rather than vanish: mirrored beams moved it to the start (F-53).
+- **Stochastic and diverse beam search** (Kool et al. 2019, Gumbel-top-k; Vijayakumar et al. 2016).
+  - The next beam is sampled without replacement instead of taking the top W.
+  - This is relevant because our selection is already close to random (F-58), and the lineages collapse to 1 to 8 ancestors 160 levels back (E-152).
+- **NRPA and Beam NRPA** (Cazenave and Teytaud) hold best-known results on TSPTW benchmarks, using learned rollout policies. Here a rollout costs ≈ 20 µs at N = 500 (E-191), so 5 s allows ≈ 10^5 of them, far below NRPA's usual budget.
+- **Sidney decomposition** (parametric min-cut) gives the structure of 1|prec|ΣwC. Our cost repair already gets within 0.01% of the best known cost (E-187), so there is nothing to gain.
+- **Exponential neighbourhoods** (the Sarvanov–Doroshko assignment neighbourhood) were tested this round and found nothing (E-196, IR-45).
+
+### 7.4 Ideas and verdicts
+
+The beam changes take the usual path: a fixed-width lab screen, then the equal-time gate, then a port and a timed A/B.
+
+| # | Idea | For | Against | Cost | Odds | Model / effort |
+| --- | --- | --- | --- | --- | --- | --- |
+| R1 | **Structure probes.** CF-like variants of our families: (a) sample-1 number formats; (b) role-structured S and R (e.g. 6 roles, S = role matrix + noise, R correlated with S); (c) wide cost scales on tests that still take the beam; (d) intervals of random width around π\*. For each: the beam / SA split, the gain per width doubling (fixed-width lab), and 5 s against 45 s. Look for a steep width slope, a wrong decision or a large gap to the long run. | The only way to look for a CF regime we don't model, without probing | A guess about the generator; a weak regime found locally needn't be on CF | $3–6 | 1 in 4 that something stands out | Sonnet / medium (`bench-runner`) |
+| R2 | **Size of the second-order cost term.** For E-153's sampled states: c · (Smith cost of the unplaced set − its first-order part), its spread against the spreads of the beam's score and of completions, by cost scale. It gates B1. | Cheap, and it decides B1 | — | $2–4 | — | Opus / high (`solver-dev`) |
+| B1 | **Second-order (Smith) cost term per state.** The unconstrained suffix cost from Smith-rank block sums, as the old `construct()` computed it (`lb`, IM-51), minus its first-order part. O(N/64) per child. | The first per-state signal not taken from the relaxed paths, and it's exact | Small at the edge scale, so only cost-heavy beam tests can gain; F-71 | $6–9 (lab) | 1 in 6; 1 in 3 if R2 shows ≥ 0.03% | Opus / high (`solver-dev`) |
+| B2 | **Width (and K) profile over the levels** at equal total work: wider early, wider late, or U-shaped. Never tried: the clock keeps the width near uniform. | Lineages collapse 160 levels back, so width at some levels may be wasted | E-152's width curve is smooth; likely ±0.05%; width doesn't fix the end (F-53) | $3–5 (lab) | 1 in 5 | Opus / high (`solver-dev`) |
+| B3 | **Stochastic beam:** admit children by score + σ · Gumbel noise, with σ near the score spread (0.02%). | Keeps more lineages while the score can't tell states apart | Forced diversity lost badly (IR-17); noise also drops good states | $3–5 (lab) | 1 in 8 | Opus / high (`solver-dev`) |
+| B4 | **Two-sided beam** (prefix + suffix, side chosen per level) | Both ends built with full choice | Big change; mirrored beams only moved the loss; exact set matching at the junction | $15+ | 1 in 12 | Opus / xhigh (design) |
+| B5 | **ng-path pricer** | Removes the cycles that make h optimistic for members of a cluster | 2^\|ng\| blow-up of the state; the missing information is about placed agents, not repeats (F-76) | $15+ | 1 in 15 | Opus / xhigh (design) |
+| P1 | Exponential reassignment of agents or segments after the beam | — | E-196: 0 improvements | done | rejected (IR-45) | — |
+| P2 | LK-style ejection chains: sequences of 4 to 6 block moves or swaps with losses in between | An order that is optimal for 3-opt can still have deeper improving moves | F-79, F-41, E-145: the gap is global | $6–10 | 1 in 15 | Opus / high |
+| P3 | Exact crossover at common prefix-set cut points between the orders we already build (narrow beam, short SA, wide beam), with a 2-state DP over the segments | Free | 0 to 22 cut points per pair (IR-28); the orders share a third of their arcs | $2–4 | 1 in 20 | Opus / high |
+| P4 | Polish the top m final beam states instead of only the best | Fits in the 0.3 s end SA | The end SA accepts only 8 to 84 moves on the best order (E-184) | $2–3 | 1 in 12 | Sonnet / medium |
+| T1 | Give the 0.3 s end SA to the beam if the SA adds less than ≈ 7% more width would (≈ +0.01%) | A measurement settles it | Tiny either way | $1–2 | — | Sonnet / medium |
+| T2 | CPU-time stop, or a 4.8 s stop | +0.03 to +0.13 points | A TLE costs ≈ 36 points (F-49); U-10 | — | Keep rejected | — |
+
+### 7.5 Bottom line
+
+For eight milestones, the beam's score was improved along one line: information from the relaxed paths. That line is exhausted, and nothing we know improves a final order locally (F-79). Three things are left, each a few dollars:
+
+1. Look for a test structure we may be missing (R1).
+2. A per-state signal of a different kind, from the cost model (R2, then B1).
+3. Two cheap beam knobs that have never been tried (B2, B3).
+
+The bold options (B4, B5) aren't worth starting with 9 days left unless R1, B2 or B3 points at the shape of the construction. M17 stays the final submission until a change clears a timed gate.
+
 ## Sources
 
 - [ICPC Challenge (Challenge 1) announcement](https://codeforces.com/blog/entry/155646)
@@ -205,3 +294,15 @@ What the results show:
 - Round 3: [Tinós, Whitley, Ochoa: Generalized asymmetric partition crossover (GAPX), GECCO 2014](https://www.cs.stir.ac.uk/~goc/papers/AsymGPXGECCO2014.pdf)
 - Round 3: [Veerapen et al.: tunnelling crossover networks for the ATSP](https://www.cs.stir.ac.uk/~goc/papers/tunnelling-crossover-networks.pdf)
 - Round 3: [Nagata & Soler: EAX GA for the asymmetric TSP](https://riunet.upv.es/bitstream/10251/36442/7/Nagata_definitiva.pdf)
+- Round 4: [Silva et al.: GILS-RVND for the minimum latency problem (EJOR 2012)](https://luizsatoru.github.io/conteudo/artigos/EJOR2012-Marcos.pdf)
+- Round 4: [Santana, Plastino, Rosseti: MDM-GILS-RVND (arXiv 1908.10705)](https://arxiv.org/pdf/1908.10705)
+- Round 4: [Bulhões, Sadykov, Uchoa: arc-based ng-path relaxation for minimum latency](https://www.math.u-bordeaux.fr/~rsadykov/papers/BulhoesSadykovUchoa_LOGIS17.pdf)
+- Round 4: [Baldacci, Mingozzi, Roberti: new state-space relaxations for the TSPTW](https://pubsonline.informs.org/doi/fpi/10.1287/ijoc.1110.0456)
+- Round 4: [Roberti & Mingozzi: dynamic ng-path relaxation for the delivery man problem](https://econpapers.repec.org/RePEc:inm:ortrsc:v:48:y:2014:i:3:p:413-424)
+- Round 4: [Libralesso et al.: iterative beam search for the permutation flowshop (two-sided)](https://arxiv.org/pdf/2009.05800)
+- Round 4: [Kool, van Hoof, Welling: stochastic beam search, Gumbel-top-k (arXiv 1903.06059)](https://arxiv.org/pdf/1903.06059)
+- Round 4: [Vijayakumar et al.: diverse beam search (arXiv 1610.02424)](https://arxiv.org/pdf/1610.02424)
+- Round 4: [Cazenave & Teytaud: NRPA for the TSPTW](https://www.lamsade.dauphine.fr/~cazenave/papers/tsptwnrpa.pdf)
+- Round 4: [Cazenave: Beam NRPA](https://www.lamsade.dauphine.fr/~cazenave/papers/CazenaveBeam.pdf)
+- Round 4: [Correa & Schulz: single-machine scheduling with precedence (Sidney decomposition)](https://www.dii.uchile.cl/~jcorrea/papers/Journals/CS2005.pdf)
+- Round 4: [Decompositions, network flows and a precedence-constrained single-machine problem (parametric min-cut)](https://pubsonline.informs.org/doi/fpi/10.1287/opre.51.6.981.24912)

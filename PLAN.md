@@ -186,13 +186,15 @@ Actual tokens and cost per milestone are logged in [COST.md](COST.md).
 | 20 | [x] | **Rejected (2026-12-13, IR-42): 20a missed its gate (E-193, F-76). The per-state sum predicts better than own:1 (+0.204 / +0.037) but costs 12 to 95 shared passes per level plus 2.4× the beam's per-child work; its affordable form keeps ≈ 10% of the signal, and the per-last-agent version has none. 20b and 20c not run.** **Was planned (2026-12-13, U-47): correct h for relaxed paths through agents the state has already placed.** F-52: from level 375 on, 16% of the relaxed path positions are agents the state has placed, so h(k, last) is too optimistic, and prices re-solved for the state's own set (own:1) predict completions twice as well as the beam score (0.31 against 0.15, E-182). 19a's walks measured this by sampling and were too slow (E-191, F-72). Compute the expected visits instead: (a) a correction per last agent from one extra backward pass per repricing, or (b) a per-state sum over sparse visit lists, like 13q's. Diagnostic on 15a's samples first (20a), then a lab beam at equal time (20b), then port and timed A/B (20c). Guess +0.05 to +0.1% timed (≈ +0.5 to +1 CF point), about 1 in 5. Steps: "20 in detail" below. | 20a Opus / high (`solver-dev`; main session judges); 20b Opus / xhigh, then Opus / high; 20c Opus / high, then Sonnet / medium | 20a is well-specified lab code on the pricer's internals; 20b's weight and version are open design; the port is correctness-critical. |
 | 21 | [x] | **Rejected (2026-12-13, IR-43): 21a missed its gate (E-194, F-77). On loose tests the refresh gains +1.09 at equal time (+1.42 at equal width), against +2; the guard at 0.6 would have held (every extra death at cost/B ≥ 0.95). 21b and 21c not run.** Was: **Planned (2026-12-13, U-48): refreshed orphan flows on loose tests only (reopens IR-31).** In 13q's lab, refreshing the orphan terms' flows every 50 levels beat frozen flows by +2.0 on the 59 tests and +2.6 on fresh2 at about the same time (E-156), but near-budget beams died (14 of 70 runs, E-157). Every death was on a budget-tight test, and the beam-or-SA rule already tells tight from loose tests without error on loose ones (F-59). So refresh only when the test is loose. The beam has changed since (13s, 13t), so re-measure in today's lab first (21a), then port (21b) and timed A/B (21c). Guess +0.03% timed (≈ +0.3 CF points), about 1 in 4. Steps: "21 in detail" below. | 21a Opus / high (`solver-dev`; main session judges); 21b Opus / high (`solver-dev`); 21c Sonnet / medium (`bench-runner`) | 21a ports lab code whose per-state sums must stay exact; the port touches the beam; the A/B is runs. |
 | 22 | [x] | **Rejected after 22a (E-195, F-78, IR-44): the free source −0.23 at best at equal width, the guided second beam −1.73 to −5.65 at equal time, end loss worse. Was: Planned (2026-12-13, U-49): a guided second priced beam (arc penalties from a first order, guided-local-search style).** The end-of-order loss (F-53, F-65: the last 20% of arcs carry ≈ 1.3% excess reduced cost, recoverable in principle) is made while the early part is built, and every guide tried so far came from the relaxed paths. Here the guide comes from a finished order: its worst-linked arcs (high reduced cost, mostly at the end) get a penalty in `P.rc`, which both the pricer and the beam read, and a second priced beam is built; the better order is kept. E-144 tried the per-agent form (raise the price of badly linked agents) and lost (−15.7 to −0.2); arcs are a different lever, but that result is the main reason for the low odds. Guess +0.03 to +0.1% timed if it works, about 1 in 8. Steps: "22 in detail" below. | 22a Opus / high (`solver-dev`; main session judges); 22b Opus / high (`solver-dev`); 22c Sonnet / medium (`bench-runner`) | 22a ports new terms into the priced beam's cost matrix and must keep its sums exact; the port touches the beam; the A/B is runs. |
+| 23 | [ ] | **Planned (2026-12-13, U-50): structure probes** (research round 4, R1). CF-like variants our local sets lack (sample-1 number formats, role-structured S and R, wide cost scales on beam tests, random-width intervals): path decision, width slope and 45 s headroom against paired bases, looking for a regime where our method behaves differently. Steps in "23 in detail". | Sonnet / medium (`bench-runner`); main session Opus / high reads | Generator and scripted bench runs; reading the results decides any follow-up. |
+| 24 | [ ] | **Planned (2026-12-13, U-50): a second-order cost term in the priced beam** (research round 4, R2 → B1). Each state's score gets c · (Smith cost of its unplaced set − that cost's first-order term), the part the pricer's linearisation misses; it matters only on cost-heavy beam tests. 24a diagnostic on sampled states (old samples + a new cost-heavy beam set), then lab, port and timed A/B. Steps in "24 in detail". | Opus / high (`solver-dev`); main session Opus / high decides | Correctness-critical beam code with incremental sums; diagnostic first. |
 | — | — | Doc upkeep: DECISIONS.md rows, ticking boxes, lint fixes | Haiku / low | Mechanical edits. |
 
 Record results and anything tried in DECISIONS.md as you go, including ideas that didn't help.
 
 ### Where to start (as of 2026-12-12, after 13p)
 
-- **Now (2026-12-13): M22 rejected after 22a (E-195, F-78, IR-44). M17 (`805e4bf`, CF 911.081, E-189) stays the final submission. Any CF submission after M17 must be followed by M17 again unless it replaces it (F-49).** Before: 22a ran on `solver-dev` (`bin/m22/`). Before: M22 planned (U-49). Before: M21 rejected after 21a (E-194, F-77, IR-43). M17 (`805e4bf`, CF 911.081, E-189) stays the final submission. Any CF submission after M17 must be followed by M17 again unless it replaces it (F-49).** Before: 21a ran on `solver-dev` (`bin/m21/`). Before: M21 is planned (U-48). Next: 21a, the lab screen of refreshed orphan flows on loose tests, spec in "21 in detail" (`solver-dev`, Opus / high; the main session reads the results). Report after 21a and ask before 21b. If it misses its gate, stop: M17 (`805e4bf`, CF 911.081, E-189) stays the final submission. Any CF submission after M17 must be followed by M17 again unless it replaces it (F-49).** Before: M20 rejected after 20a (E-193, F-76, IR-42). Before: M20 planned (U-47). Before: M19 rejected after 19a (E-191, F-72, IR-41); M17 stays the final submission. Before: 19a ran on `solver-dev` (`bin/m19/`). Before: M17 submitted (E-189); M18 rejected after 18a (E-190, IR-40, F-71); M19 planned (U-46). Before: M18 planned (U-45). Before: M17 done (E-187, E-188, IM-71). Before: M16 rejected after 16a (E-186, IR-39). Before: M16 started (U-43); 16a ran on `bench-runner` (`bin/m16/`). Before: 13f rejected after f1 (U-42, IR-38; E-184, E-185, F-69). Before: 13f started (user); f1 ran on `bench-runner` (`bin/m13f/`). Before: 13d rejected (E-183, IR-37; `sweep.py` now drops duplicate tests, IM-70). Of the open items only 13f (SIMD SA) was left. Before: M15 rejected after 15a (E-182, F-68, IR-36). Before: M15 planned (U-41). Next was: 15a, the per-group pricing diagnostic, spec in "15 in detail" (`solver-dev`, Opus / high; the main session reads the results). Report after 15a and ask before 15b.** Before: M14 rejected after 14a (U-40, IR-35; E-181, F-67). Before: 13u closed (U-39); M14 planned in "14 in detail". Before: 13t is done (IM-69 kept: exact, neutral, E-177; CF 910.177, neutral, E-178; beam speed closed, F-64).** Next: 13u u1 (Opus / high, diagnostic). Before: 13s done (M13s, CF 911.061, E-173, E-174). Targets: rank 50 911.3, rank 1 914.7 (F-60).
+- **Now (2026-12-13): research round 4 done (RESEARCH.md §7; probe E-196, F-79, IR-45). M23 (structure probes, R1) and M24 (second-order cost term, R2 → B1) planned (U-50), not started: see "24 in detail" and "23 in detail". Next, when the user says so: 23a and / or 24a.** Before: M22 rejected after 22a (E-195, F-78, IR-44). M17 (`805e4bf`, CF 911.081, E-189) stays the final submission. Any CF submission after M17 must be followed by M17 again unless it replaces it (F-49). Before: 22a ran on `solver-dev` (`bin/m22/`). Before: M22 planned (U-49). Before: M21 rejected after 21a (E-194, F-77, IR-43). M17 (`805e4bf`, CF 911.081, E-189) stays the final submission. Any CF submission after M17 must be followed by M17 again unless it replaces it (F-49).** Before: 21a ran on `solver-dev` (`bin/m21/`). Before: M21 is planned (U-48). Next: 21a, the lab screen of refreshed orphan flows on loose tests, spec in "21 in detail" (`solver-dev`, Opus / high; the main session reads the results). Report after 21a and ask before 21b. If it misses its gate, stop: M17 (`805e4bf`, CF 911.081, E-189) stays the final submission. Any CF submission after M17 must be followed by M17 again unless it replaces it (F-49).** Before: M20 rejected after 20a (E-193, F-76, IR-42). Before: M20 planned (U-47). Before: M19 rejected after 19a (E-191, F-72, IR-41); M17 stays the final submission. Before: 19a ran on `solver-dev` (`bin/m19/`). Before: M17 submitted (E-189); M18 rejected after 18a (E-190, IR-40, F-71); M19 planned (U-46). Before: M18 planned (U-45). Before: M17 done (E-187, E-188, IM-71). Before: M16 rejected after 16a (E-186, IR-39). Before: M16 started (U-43); 16a ran on `bench-runner` (`bin/m16/`). Before: 13f rejected after f1 (U-42, IR-38; E-184, E-185, F-69). Before: 13f started (user); f1 ran on `bench-runner` (`bin/m13f/`). Before: 13d rejected (E-183, IR-37; `sweep.py` now drops duplicate tests, IM-70). Of the open items only 13f (SIMD SA) was left. Before: M15 rejected after 15a (E-182, F-68, IR-36). Before: M15 planned (U-41). Next was: 15a, the per-group pricing diagnostic, spec in "15 in detail" (`solver-dev`, Opus / high; the main session reads the results). Report after 15a and ask before 15b.** Before: M14 rejected after 14a (U-40, IR-35; E-181, F-67). Before: 13u closed (U-39); M14 planned in "14 in detail". Before: 13t is done (IM-69 kept: exact, neutral, E-177; CF 910.177, neutral, E-178; beam speed closed, F-64).** Next: 13u u1 (Opus / high, diagnostic). Before: 13s done (M13s, CF 911.061, E-173, E-174). Targets: rank 50 911.3, rank 1 914.7 (F-60).
 - **Done (2026-12-12, after 13q q3): q4, the timed A/B of `main.cpp` (IM-66, uncommitted) against M13o (`bin/m13q/main_m13o.cpp` = `e62d4ed`), then the user submits.** q3 is done (E-159). Scratch tools in `bin/m13q/`: `mkf.py`, `fea.py`, `an.py` (q1, E-155), `mklab.py` (+ `mk0.py`; lab with env `LAB_AI`, `LAB_AO`, `LAB_P`, `LAB_R`, `LAB_CHK`, `LAB_AS`), `run.py` (own `db.json`), `tm.py` (best-of-3 timings), `death.py`, `death2.py` (dead beams by width).
 - **Before 13q (2026-12-12): read F-58 and E-152 to E-154, then the user picks among 13q to 13t. The recommendation is 13q (lab test first), then 13r.** 13p found the bottleneck: the priced beam's prices are shared by all its states, so its score barely separates them. Its correlation with how well a state completes is 0.11; re-solving the prices per state gives 0.55, cheap per-state terms 0.40 to 0.45. 13d and 13f stay open for a last boost (U-34). `main.cpp` = M13o (`PR_T` 2.3, committed as `e62d4ed`); the CF best is still M13i 909.497 (M13o 909.191 is noise).
 - **Scratch tools in `bin/m13pd/` (13p, this machine only; `bin/m13p/` is F-55's shrink prototype):** `mkd.py OUT [SRC]` makes `diag.cpp` from `main.cpp`: absolute normalisers in `Pricer::pass`, and stderr lines `COAL` (ancestry every 25 levels), `WIN` (rank of the winner's ancestor), `PREC` (wrong-order probability of precedence pairs), `SMP` (sampled states with their beam score and per-state re-solved value at the levels in env `DIAG_K`; `DIAG_N` states, `DIAG_I` iterations). Build: `g++ -O2 -std=c++17 -w -DLOCAL -DPR_ONLY -DPR_W=4096 -DPR_TREE=100000000 -DFIXED_ITERS=1024 bin/m13pd/diag.cpp -o bin/m13pd/diag.exe`. `smp.py` (14 tests; completes each sample with `bin/m13e/lab.exe`; ≈ 11 min; `diag.json`, `smp.json`). `mkf.py diag.cpp diagf.cpp` adds `FEA` lines with the cheap per-state terms (same build), `fea.py` writes `diagf.json`, `an.py` prints E-153's correlations; edit its feature list to test a new term in seconds. `mkb.py OUT diag.cpp`, then `mkb2.py` make `bnd2.cpp` (bounds; env `ETAL` = precedence multiplier step; build with `-O3 -march=native -ffast-math`).
@@ -211,6 +213,123 @@ Record results and anything tried in DECISIONS.md as you go, including ideas tha
   - `sa_only.txt`: the SA-only reference (32M, 2 seeds, 148 tests) that `pairs.py` reads.
   - `fresh/`: 48 tests no setting was tuned on. `ident.py` (identity on 44 tests, use `JOBS=3`), `final2.py` (validity and time of a submission build), `wtab.py` (tables of the timed A/Bs).
 - **Baseline for timed A/Bs:** build `git show 7dc942c:main.cpp` (M13i). `bin/main_best.exe` is still M11e.
+
+### 24 in detail: a second-order cost term in the priced beam (M24)
+
+**Why.** Research round 4 (RESEARCH.md §7, R2 → B1). Every per-state term tried since 13q came from the relaxed paths, and that line is exhausted (F-58, F-71, F-76, F-78). The cost model is a different source.
+
+- **What the beam has today:** the cost between the prefix and the unplaced agents is exact (`s.g`, `pu`). The cost of the unplaced agents among themselves enters only through the pricer's linearisation around `reference()`. That is the first-order term around the beam's average unplaced set, given by the shares x̄ (IM-60).
+- **What it misses:** two states whose unplaced sets differ in heavy-O or heavy-pin agents both get that set's second-order term wrong, and differently.
+- **Size (rough estimate, 20 swapped agents):** ≈ 0.006% of f at the edge cost scale, up to ≈ 0.05% with log-uniform O and pin. For comparison, the beam's scores spread by ≈ 0.02% and completions by ≈ 0.15% (E-153).
+- **Relevance to CF:** #10 and #23, the CF tests that still move, matched edge or wide-cost families (E-85).
+- **Cost of computing it:** the old `construct()` computed the exact unconstrained suffix cost of a state incrementally, with Smith-rank block sums (`lb`, IM-51), so the machinery exists.
+
+**The term.** Agents in Smith order ≺ (`so`, as `reference()` uses), U = the state's unplaced set, x̄ = the level's share of states with each agent unplaced (`P.x`).
+
+- SC(U) = Σ over a ≺ b in U of O_a · pin_b: the unconstrained optimum of U's internal token cost.
+- g_v = pin_v · Σ_{a ≺ v} x̄_a · O_a + O_v · Σ_{b ≻ v} x̄_b · pin_b: SC's first-order term at x̄.
+- **q2(s) = c · (SC(U) − Σ_{v ∈ U} g_v)**, in the beam's units (c = `P.c`; lower is better, like the rest of the score).
+- Within a level this equals c · Σ over a ≺ b of O_a · pin_b · (u_a − x̄_a)(u_b − x̄_b) plus a constant (u = 1 when unplaced), so it adds only the second-order part to what `pe` already holds.
+- A child that places v changes it by c · (SC(U \ v) − SC(U) + g_v). The SC difference is −(pin_v · Σ_{a ∈ U, a ≺ v} O_a + O_v · Σ_{b ∈ U, b ≻ v} pin_b): block sums plus a scan of v's block, as in IM-51.
+- Control value **sc** = c · SC(U) alone. It counts the first order twice, so it should do worse than q2.
+
+**Against.**
+
+- At the edge scale the term is tiny, so only cost-heavy beam tests can gain. We don't know how many CF tests are like that.
+- F-71: a better predictor can still lose in the beam.
+- It needs a Smith-rank bitset and per-block O and pin sums in every state, ≈ 192 bytes more per state, plus per-child work. The children phase is ≈ 100 to 130 ns per parent today (F-50), so 25 ns per child is a real cost.
+- `submit.cpp` has ≈ 3,000 characters left (61,046).
+- Odds ≈ 1 in 6 overall, ≈ 1 in 3 if 24a passes.
+
+**Test sets.**
+
+- **The old samples:** 19a's 2,560 sampled states (`bin/m19/smp.json`: 20 tests × levels 125 / 250 / 375 / 450 × 32 samples, each with its completion), where q2 should be ≈ 0.
+- **A new cost-heavy beam set, "wc":** at least 10 N = 500 tests with wide cost scales that the LOCAL build sends to the wide beam.
+  - Sources: M23's group (c) tests if 23a has run, else the same settings (`gen_cw.py` scale = mixed or cost, iv = n05 or light, K 1.5, seeds 1 to 3, then K 1.1 and seeds 4 to 6 until 10 take the beam), plus any existing local wide-cost tests that take the beam.
+  - Class: the LOCAL build, once per test, pinned to a fast core.
+  - Samples and completions as 15a (`bin/m15/smp.py` flow: 32 states per level at the same 4 levels, lab0 completions at W 1024, best of T 2.1 / 2.3 / 2.5).
+
+| Step | Done | What | Gate | Model / effort |
+| --- | --- | --- | --- | --- |
+| 24a | [ ] | **Diagnostic** (no solver change, `bin/m24/`). `mkd.py` makes `diag.cpp` from `bin/m20/diag.cpp` with 20a's extra values switched off. It adds q2 and sc to every sample's SMP line, on the old samples and on wc. **Checks:** every old sample reproduces its k, j, rank and beam from smp.json; SC(U) matches a from-scratch sort for 50 samples per level; in LOCAL, the incremental SC change matches from-scratch for 1,000 random (state, child) pairs. **Analysis** (`an.py` from 20a's): (1) size: the within-(test, level) SD of q2 against those of beam and truth, in % of points, by family, level and cost scale; (2) prediction: corr and top-3 of 32 for beam + w · q2 and beam + w · sc against beam alone, with one weight w fitted leave-one-test-out, by family and level, on both sets; (3) **timing** on a pinned fast core at N = 500: ns per child of the incremental update (Smith-rank bitset + per-64-block sums + scan of v's block), and bytes per state; from these, the share of a W 4096 lab run it would add. | Continue to 24b only if, on wc: (1) q2's within-group SD ≥ 0.03% of points; (2) beam + w · q2 gains Δcorr ≥ +0.08 and Δtop-3 ≥ +0.02 out of sample (13q's level; smaller gains have never paid, F-71); (3) on the old samples, no family below −0.01 top-3; (4) the estimated cost ≤ 15% of a W 4096 lab run. Otherwise reject M24 (next free IR number). | `solver-dev` Opus / high builds and runs; main session Opus / high decides |
+| 24b | [ ] | **Lab beam** (`bin/m24/lab.cpp` from `bin/m21/lab0.cpp`): env `LAB_Q2` = w (0 = lab0 byte for byte), w ∈ {0.5, 1, 2} × 24a's fitted weight; `LAB_Q2CHK` recomputes q2 from scratch for 50 random states per level. Screen at W 4096 on wc and on the 59 tests, against base at the width that takes the same time (measured as in 21a and 22a; the term's time counts). Then the best w at W 16384 and on fresh2, without re-picking. Deaths: the chosen w on the tight union (`bin/m13o/tight.txt` ∪ `bin/m13r/tight.txt`) at W 1024 / 4096 / 16384; list each extra death with its short-SA cost/B. If the 59 lose, one guard may be tried: the term only on tests whose O · pin dispersion is above a threshold. Choose the threshold from wc against the 59 and check it on fresh2. | At equal time: ≥ +0.15% on wc and positive at W 16384; the 59 no worse than −1 (≈ half the lab noise), no family down by more than 1; fresh2 not below −2; extra deaths only on tests whose short SA ends at cost/B ≥ 0.65 (so the 0.6 class line can guard them). Otherwise reject M24. | Opus / high (`solver-dev`); main session decides |
+| 24c | [ ] | **Port** behind `PR_Q2` (the weight; 0 = M17 byte-identical under FIXED_ITERS on E-188's 123 tests) and the guard if 24b chose one. `PR_CHK` covers q2 and its incremental updates; port = lab on the 59 and wc at W 1024; stress (`bin/m13h/stress.py`, debug build, small N); `bin/m13/final.py`; `submit.cpp` < 64,000 characters. | All checks clean. | Opus / high (`solver-dev`) |
+| 24d | [ ] | **Timed A/B**, `tools/iab.py` against M17 on both core classes: the 198 N = 500 tests and wc, 2 reps; the 79 tight tests, 1 rep. Then 17c's checks and a CF submission if the user wants it. | ≥ +0.03% overall and ≥ +0.1% on wc, on both core classes; no real family loss; tight tests no worse; 0 invalid. | Sonnet / medium (`bench-runner`) |
+
+**Rules.**
+
+- Run `python scripts/cost.py mark 24a` at the start (`24b`, `24c` and `24d` later).
+- Report after 24a and ask the user before 24b: it changes the beam's objective.
+- Lab screens are fixed-width; only the equal-time measurements and the class runs are timed, pinned, with nothing else heavy running.
+- 24a can run beside 23a's fixed-width parts, but not beside 23a's timed steps.
+- Cost guess: $4 to $7 for 24a (new samples and completions), $6 to $9 for 24b, $5 to $8 for 24c, $3 to $5 for 24d.
+- The contest ends 2026-12-22 10:59 UTC; 24d must finish with time left for 17c's checks.
+
+### 23 in detail: structure probes (M23)
+
+**Why.** Research round 4 (RESEARCH.md §7, R1). Every local family has i.i.d. uniform S and R in thousandths, sometimes with a planted path. Since M12, every setting was tuned on those families, and the only external measure has been the CF points.
+
+Two hints that CF's generator could be different:
+
+- Sample 1 has integer S, R with two decimals and Q with one.
+- The statement's story has agent roles (planners, retrievers, coders, reviewers, judges), which a generator could turn into role-structured S and R.
+
+Rank 1's lead on the ≈ 15 tests that still move is ≈ 100× our width (RESEARCH §7.1). That is either a better method, or a structure that some method exploits and ours doesn't. Probing CF is out (IR-1). Generating such structures locally and checking whether our method behaves differently on them is not.
+
+**Against.**
+
+- It's a guess about the generator: a weak regime found locally needn't be on CF.
+- The long-run comparison is self-referential: 45 s of our own method. Only the width slope and the decision regret are relatively clean.
+- Odds ≈ 1 in 4 that something stands out, and less that it leads to a gain.
+
+**Generator: `tools/r4/gen_r4.py N SEED key=val ...`.** It wraps `tools/r3/gen_cw.py`'s `generate()`; with only gen_cw's keys its output is byte-identical to gen_cw. New keys:
+
+- **`fmt`:** `milli` (default) or `s1`. With `s1`, after generation S is rounded to integers, R to 2 decimals and Q to 1 decimal. Constraints and B don't depend on them, so the instance stays valid, and with the same seed and keys it is the same instance up to rounding (paired).
+- **`roles`:** 0 (default) or g. Each agent gets one of g roles uniformly at random. Role matrices are Ms (g × g, U(0, 100)) and Mr (g × g, U(0, 1)), with S_ij = clip(Ms(ρ_i, ρ_j) + N(0, `sn`), 0, 100) and R_ij = clip(Mr(ρ_i, ρ_j) + N(0, `rn`), 0, 1), with ρ_i agent i's role, in thousandths; `sn` defaults to 10 and `rn` to 0.1.
+- **`rolep=1`:** a pipeline variant: Ms(r, (r + 1) mod g) ~ U(80, 100), every other entry U(0, 60).
+- **`iv=rand`:** each agent's window width is U(0, N − 1), placed uniformly among the windows of that width that contain pos\*(i), then clipped to [1, N].
+
+Valid by construction (π\* satisfies every constraint and Cost(π\*) ≤ B) and deterministic. `tools/r4/make_r4.py` writes `tests/r4/` and `params.txt`, as `make_cw.py` does.
+
+**Settings** (N = 500, seeds 1 to 3). The three base recipes are n05k15 (iv = n05, K 1.5), lk15 (iv = light, K 1.5) and edge (gen_cw's defaults).
+
+| Group | Settings | Tests |
+| --- | --- | ---: |
+| base | the 3 base recipes (references for a and b) | 9 |
+| a | fmt = s1 on each base | 9 |
+| b | roles = 6, and roles = 6 rolep = 1, on each base | 18 |
+| c | scale = mixed and scale = cost, each with iv = n05 and iv = light, K 1.5 | 12 |
+| d | iv = rand with K 1.5 and K 2 | 6 |
+
+**Measurements** (`bin/m23/`):
+
+1. **Validity:** π\* passes `local_scorer` on every test.
+2. **Paths (timed):** pinned to the fast cores 0, 2, 4 and 6, with nothing else heavy running. Three builds of `main.cpp`: LOCAL (lead, cost/B, path taken, points); forced beam (`-DTTW_HI=-1e9 -DTTW_HB=-1e9`); forced SA (`-DTTW_HI=1e9 -DTTW_HB=1e9`). One run each, two where the forced paths are within 0.3% of each other. Regret = best forced path − LOCAL's points.
+3. **Width slope (fixed width, any load):** `-DLOCAL -DPR_ONLY -DFIXED_ITERS=1024 -DPR_W=W` at W 1024, 4096 and 16384. Gain per doubling in % of points.
+4. **Headroom (timed, pinned):** a `-DTLIM=45` build, one run; % gain over the 5 s run.
+5. **For group a:** the 5 s solver's points on the s1 test against its paired base's 5 s order re-scored on the s1 test.
+6. **Report:** per setting (mean of 3 seeds, and each seed): points, cost/B, path, regret, slope, 45 s gain, and the paired difference to its base for groups a and b.
+
+**"Stands out"** (fixed before running): on at least 2 of a setting's 3 seeds, any of:
+
+- the width slope is ≥ 1.5× its base recipe's and ≥ +0.15% per doubling;
+- the 45 s gain is ≥ 2× its base's and ≥ +0.3%;
+- the regret is ≥ 0.3%;
+- in group a, the s1 result is more than 0.05% below the paired base's re-scored order.
+
+Bases for groups c and d: a group c setting compares with n05k15 or lk15 (same iv and K, at the edge scale); both group d settings compare with the edge recipe (iv = mixed).
+
+| Step | Done | What | Gate | Model / effort |
+| --- | --- | --- | --- | --- |
+| 23a | [ ] | **Generator and probes.** `gen_r4.py` (identity check: gen_cw's keys alone give gen_cw's bytes on 5 settings), `make_r4.py`, `tests/r4/` (54 tests), measurements 1 to 6, a report table, and the list of settings that stand out. Group c's tests and class runs are saved for M24's wc set. | None to pass: it's a measurement. No setting stands out → close M23 (next free IR number) with an F- row ("our method behaves the same on these structures"). Some stand out → the main session designs a follow-up for that regime (Opus / xhigh) and asks the user before any solver work. | `bench-runner` Sonnet / medium; main session Opus / high reads |
+
+**Rules.**
+
+- Run `python scripts/cost.py mark 23a` at the start.
+- Check for leftover solver, lab and `iab.py` processes before the timed steps (2 and 4). No other heavy job may run during them; fixed-width work (step 3, M24's lab) can run at other times.
+- Log the generator as an IM row and the results as an E row.
+- Cost guess: $3 to $6 for 23a, ≈ 30 to 45 min of wall time.
+- The contest ends 2026-12-22 10:59 UTC.
 
 ### 22 in detail: a guided second priced beam (M22)
 
