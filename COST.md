@@ -15,7 +15,7 @@ It slightly underestimates: background requests aren't logged (≈5% of Opus cos
 
 ## Total
 
-**$348.10** for the whole project so far (2026-12-13, after M22's rejection): Opus $336.21, Sonnet $11.60, Haiku $0.04, web searches ≈ $0.25. That is 4,268 requests from `python scripts/cost.py --all`, covering every transcript since the first session on 2026-12-10. It counts low by about 5%, so `/cost` would show about $365. Refresh it with the same command.
+**$360.24** for the whole project so far (2026-12-13, after 23b): Opus $347.02, Sonnet $12.85, Haiku $0.04, web searches ≈ $0.34. That is 4,421 requests from `python scripts/cost.py --all`, covering every transcript since the first session on 2026-12-10. It counts low by about 5%, so `/cost` would show about $378. Refresh it with the same command.
 
 ## Milestones
 
@@ -88,6 +88,8 @@ Milestone numbers match PLAN.md §7.
 | 20a | Placed-agent correction of h: per-last-agent pass and per-state visit lists on 15a's samples, checks, pinned timing, out-of-sample fits (E-193, F-76, IR-42) | Opus / high (`solver-dev`; main session judges) | Opus 5.5 / high (`solver-dev`) + Opus 5.5 main session | 132 in, 123.8k out, 12.18M cache read, 316.8k cache write | **$6.52** | `cost.py since 20a`, before the doc updates. Above the $3 to $5 guess. M20 total $6.52. |
 | 21a | Refreshed-orphan-flow lab: `LAB_R` port into lab0, identity and `LAB_CHK`, timed class runs on 235 tests, screens at W 4096 / 16384 and fresh2 at equal time, deaths on 112 tight tests (E-194, F-77, IR-43) | Opus / high (`solver-dev`; main session judges) | Opus 5.5 / high (`solver-dev`) + Opus 5.5 main session | 176 in, 67.2k out, 13.66M cache read, 251.4k cache write | **$5.61** | `cost.py since 21a`, before the doc updates. Within the $5 to $8 guess. M21 total $5.61. |
 | 22a | Guided-second-beam lab: arc penalties in `P.rc` from a source order, identity and `PR_CHK`, free-source screen (18 settings), guided-beam screen at equal time, W 16384 and fresh2, deaths on 112 tight tests, end loss (E-195, F-78, IR-44) | Opus / high (`solver-dev`; main session judges) | Opus 5.5 / high (`solver-dev`) + Opus 5.5 main session | 148 in, 61.8k out, 9.82M cache read, 300.2k cache write | **$5.01** | `cost.py since 22a`, before the doc updates. Below the $6 to $9 guess. M22 total $5.01. |
+| 23a | Structure probes: `gen_r4.py`, `make_r4.py`, 54 tests in `tests/r4/`, paths, width slope, 45 s headroom, s1 pairs (IM-72, E-197, F-80) | Sonnet / medium (`bench-runner`) | Sonnet 5.5 / medium (`bench-runner`) + main session | 82 in, 32.1k out, 3.14M cache read, 119.3k cache write | **$0.94** | `cost.py since 23a`, before the doc updates. Below the $3 to $6 guess. |
+| 23b | Follow-up design after 23a (F-81) and the offline second-feature check: `bin/m23b/feat.py`, 118 tight tests × 15 features; Q = 0 separates (E-198) | Opus / high (main session) | Opus 5.5 / xhigh then high (main session) | 58 in, 36.6k out, 3.24M cache read, 121.5k cache write | **$2.35** | Opus part of `cost.py since 23a` (design $1.56 + `since 23b` $0.79). Within the $2 to $4 guess. M23 so far $3.29. |
 
 ## Other tasks
 

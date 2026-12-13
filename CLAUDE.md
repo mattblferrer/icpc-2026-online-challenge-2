@@ -83,6 +83,7 @@ Track what each milestone or task actually used with `scripts/cost.py`:
 - When done, run `python scripts/cost.py since <name> --row "<task>"`.
 - Record the result in COST.md: the "Milestones" table or "Other tasks".
 - Note when the actual model or effort differed from the estimate.
+- **After every COST.md entry** (Milestones or Other tasks), refresh the "Total" section yourself: run `python scripts/cost.py --all` and update the dollar figure, the Opus/Sonnet/Haiku split, the request count and the date/milestone in that paragraph. Don't leave it for the user.
 
 The script reads the transcripts itself, so don't ask the user for `/cost` readings.
 
