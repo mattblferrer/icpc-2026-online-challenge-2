@@ -1,3 +1,4 @@
+// M17 (805e4bf) resubmitted after M24
 #include <bits/stdc++.h>
 #include <immintrin.h>
 using namespace std;using ll=long long;
