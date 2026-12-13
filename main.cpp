@@ -72,7 +72,6 @@ vector<ll> Qm;               // Q_i * 1000
 vector<ll> O, pin, pout;     // output length, input price, output price
 vector<int> SRm;             // N*N packed (S_ij*1000) << 13 | (R_ij*1000), row-major i*N + j (M7)
 ll QsumM;                    // sum Q * 1000
-double dLog;                 // SD over agents of ln((O+1)(pin+1)): the guard of q2 (24c, F-83)
 int M;
 vector<int> eu, ev;          // precedence edges eu[k] -> ev[k]
 vector<vector<int>> preds, succs;
@@ -91,17 +90,13 @@ void readInput() {
     B = in.readInt();
     Qm.resize(N), O.resize(N), pin.resize(N), pout.resize(N);
     QsumM = 0;
-    double s1 = 0, s2 = 0;
     for (int i = 0; i < N; ++i) {
         Qm[i] = in.readMilli();
         O[i] = in.readInt();
         pin[i] = in.readInt();
         pout[i] = in.readInt();
         QsumM += Qm[i];
-        const double x = log((O[i] + 1.0) * (pin[i] + 1.0));
-        s1 += x, s2 += x * x;
     }
-    dLog = sqrt(max(0.0, s2 / N - s1 / N * (s1 / N)));
     SRm.assign((size_t)N * N, 0);
     for (int i = 0; i < N * N; ++i) SRm[i] = (int)in.readMilli() << SR_SHIFT;
     for (int i = 0; i < N * N; ++i) SRm[i] |= (int)in.readMilli();
@@ -1844,12 +1839,6 @@ vector<int> construct(const Beam &bs) {
 #ifndef PR_P1
 #define PR_P1 1  // one-pass repricings: 1 a step after the pass, from its visits; 0 none
 #endif
-#ifndef PR_Q2
-#define PR_Q2 1.71  // weight of the second-order cost term q2 (24c, IM-73; 0 off)
-#endif
-#ifndef PR_Q2G
-#define PR_Q2G 2.5  // q2 only if dLog is at least this (F-83)
-#endif
 #define AVX __attribute__((target("avx2,fma")))
 // Vectors come in blocks of 8 floats. B[0 .. nb): offsets of the blocks in use; "packed": only those, back to back.
 // out[i] = rows[i] · z, z packed
@@ -2186,27 +2175,6 @@ struct Pricer {  // agents are EDF ranks
     }
 };
 
-// q2 (24c, IM-73): per state, the unplaced agents by Smith rank (sb) and, per 64-block, the unplaced O before it (lo), pin after it (hi).
-struct X24 {
-    uint64_t sb[8];
-    double lo[8], hi[8];
-};
-alignas(32) uint64_t q2M[16][4];          // lanes of a 4-bit mask
-alignas(32) double q2O[520], q2P[520];   // O, pin by Smith rank (0 past N)
-// sO = Σ q2O over the bits of l, sP = Σ q2P over those of h, in one 64-block (exact: integers)
-AVX void q2blk(const double *O, const double *P, uint64_t l, uint64_t h, double &sO, double &sP) {
-    __m256d a0 = _mm256_setzero_pd(), a1 = a0, b0 = a0, b1 = a0;
-    for (int i = 0; i < 64; i += 8) {
-        a0 = _mm256_add_pd(a0, _mm256_and_pd(_mm256_load_pd(O + i), _mm256_load_pd((double *)q2M[l >> i & 15])));
-        a1 = _mm256_add_pd(a1, _mm256_and_pd(_mm256_load_pd(O + i + 4), _mm256_load_pd((double *)q2M[l >> (i + 4) & 15])));
-        b0 = _mm256_add_pd(b0, _mm256_and_pd(_mm256_load_pd(P + i), _mm256_load_pd((double *)q2M[h >> i & 15])));
-        b1 = _mm256_add_pd(b1, _mm256_and_pd(_mm256_load_pd(P + i + 4), _mm256_load_pd((double *)q2M[h >> (i + 4) & 15])));
-    }
-    double t[4], u[4];
-    _mm256_storeu_pd(t, _mm256_add_pd(a0, a1)), _mm256_storeu_pd(u, _mm256_add_pd(b0, b1));
-    sO = (t[0] + t[1]) + (t[2] + t[3]), sP = (u[0] + u[1]) + (u[2] + u[3]);
-}
-
 // A beam guided by position prices; G: gain around which the score is linearised; tEnd: deadline.
 vector<int> priced(double G, double w, double tEnd) {
     [[maybe_unused]] const double t00 = elapsed();
@@ -2513,102 +2481,6 @@ vector<int> priced(double G, double w, double tEnd) {
         s0.ue[i >> 6] |= 1ULL << (i & 63), ++s0.nu[i >> 6], s0.g += pe[i], s0.pu += P.pin[i];
         if (po[i] == po[i + 1] && le[i] == 1) s0.av[i >> 6] |= 1ULL << (i & 63);
     }
-    // Second-order cost term (24c, IM-73; lab E-200): q2 = W2·(SC(U) − Σ_{v ∈ U} g_v), U the unplaced set, SC(U) = Σ over a before b in
-    // Smith order of O_a·pin_b, g_v = pin_v·Σ_{a before v} x_a·O_a + O_v·Σ_{b after v} x_b·pin_b at the x of the prices that score the
-    // children (F-82). Folded into g: a child placing v adds W2·(ΔSC + g_v); a repricing moves g by −W2·(g_new − g_old) through dv.
-    // Only if dLog ≥ PR_Q2G (F-83); else no extra state at all.
-    const bool q2on = PR_Q2 > 0 && dLog >= PR_Q2G;
-    const double W2 = PR_Q2 * P.c;
-    vector<int> q2R(N);  // Smith rank of EDF rank v
-    vector<double> q2g(N), q2n(N);
-    vector<X24> bx, nbx;
-    auto q2G = [&](vector<double> &g) {  // g_v at x = P.x
-        double A = 0, Bp = 0;
-        for (int v = 0; v < N; ++v) Bp += P.x[v] * P.pin[v];
-        for (int v : so) Bp -= P.x[v] * P.pin[v], g[v] = P.pin[v] * A + P.O[v] * Bp, A += P.x[v] * P.O[v];
-    };
-    auto q2B = [&](const uint64_t *ue, X24 &X) {  // from scratch
-        X = {};
-        for (int v = 0; v < N; ++v)
-            if (ue[v >> 6] >> (v & 63) & 1) {
-                const int r = q2R[v];
-                X.sb[r >> 6] |= 1ULL << (r & 63);
-                for (int a = (r >> 6) + 1; a < 8; ++a) X.lo[a] += q2O[r];
-                for (int a = 0; a < (r >> 6); ++a) X.hi[a] += q2P[r];
-            }
-    };
-    auto q2D = [&](const X24 &X, int v) {  // SC(U \ v) − SC(U), v in U
-        const int r = q2R[v], w = r >> 6, b = r & 63;
-        const uint64_t z = X.sb[w];
-        double sO, sP;
-        q2blk(q2O + w * 64, q2P + w * 64, z & ((1ULL << b) - 1), z & ~((2ULL << b) - 1), sO, sP);
-        return -(q2P[r] * (X.lo[w] + sO) + q2O[r] * (X.hi[w] + sP));
-    };
-    auto q2SC = [&](const X24 &X) {  // SC by a scan of the bitset
-        double a = 0, c = 0;
-        for (int w = 0; w < 8; ++w)
-            for (uint64_t z = X.sb[w]; z; z &= z - 1) {
-                const int r = w * 64 + __builtin_ctzll(z);
-                c += a * q2P[r], a += q2O[r];
-            }
-        return c;
-    };
-#ifdef LOCAL
-#ifdef PR_CHK
-    vector<array<double, 2>> cq, ncq;  // SC and W2·q2, tracked
-#endif
-#endif
-    if (q2on) {
-        for (int i = 0; i < N; ++i) q2R[so[i]] = i;
-        for (int i = 0; i < 520; ++i) q2O[i] = i < N ? P.O[so[i]] : 0, q2P[i] = i < N ? P.pin[so[i]] : 0;
-        for (int i = 0; i < 64; ++i) q2M[i >> 2][i & 3] = -(uint64_t)(i >> 2 >> (i & 3) & 1);
-        X24 x0;
-        q2G(q2g), q2B(s0.ue, x0);
-        const double sc = q2SC(x0);
-        double sg = 0;
-        for (int v = 0; v < N; ++v) sg += q2g[v];
-        s0.g += W2 * (sc - sg), bx.push_back(x0);
-#ifdef LOCAL
-#ifdef PR_CHK
-        cq.push_back({sc, W2 * (sc - sg)});
-#endif
-#endif
-    }
-#ifdef LOCAL
-#ifdef PR_CHK
-    // From scratch on 50 random states per level, after admission and after a repricing: the extra state against a rebuild, SC against
-    // its own exact sort, the tracked W2·q2 against W2·(SC − Σ g) with g recomputed naively.
-    mt19937_64 q2r(2424);
-    ll q2N = 0, q2X = 0;
-    double q2Se = 0, q2Qe = 0, q2Qr = 0;
-    vector<int> q2s(N);
-    vector<double> q2gs(N);
-    auto q2Chk = [&](const auto &bm) {
-        iota(q2s.begin(), q2s.end(), 0);
-        sort(q2s.begin(), q2s.end(), [&](int a, int b) { const __int128 x = (__int128)(ll)P.O[a] * (ll)P.pin[b], y = (__int128)(ll)P.O[b] * (ll)P.pin[a]; return x != y ? x < y : a < b; });
-        for (int i = 0; i < N; ++i) {
-            const int v = q2s[i];
-            double A = 0, Bp = 0;
-            for (int j = 0; j < i; ++j) A += P.x[q2s[j]] * P.O[q2s[j]];
-            for (int j = i + 1; j < N; ++j) Bp += P.x[q2s[j]] * P.pin[q2s[j]];
-            q2gs[v] = P.pin[v] * A + P.O[v] * Bp;
-        }
-        for (int y = 0; y < 50; ++y) {
-            const int j = (int)(q2r() % bm.size());
-            X24 X;
-            q2B(bm[j].ue, X);
-            bool bad = false;
-            for (int w = 0; w < 8; ++w) bad |= X.sb[w] != bx[j].sb[w] || X.lo[w] != bx[j].lo[w] || X.hi[w] != bx[j].hi[w];
-            __int128 acc = 0, sc = 0;
-            double sg = 0;
-            for (int v : q2s)
-                if (bm[j].ue[v >> 6] >> (v & 63) & 1) sc += acc * (ll)P.pin[v], acc += (ll)P.O[v], sg += q2gs[v];
-            const double q = W2 * ((double)sc - sg);
-            q2X += bad || cq[j][0] != (double)sc, q2Se = max(q2Se, fabs(cq[j][0] - (double)sc)), q2Qe = max(q2Qe, fabs(cq[j][1] - q)), q2Qr = max(q2Qr, fabs(q)), ++q2N;
-        }
-    };
-#endif
-#endif
 #ifdef FIXED_ITERS
     const int W0 = (int)min((double)PR_WMAX, max(1.0, w * 250000.0 / ((double)N * N)));
 #else
@@ -2732,7 +2604,6 @@ vector<int> priced(double G, double w, double tEnd) {
                 const double lim = cut - base - dlo, dp = s.pu - p0;
                 auto add = [&](double q, int v) {
                     double sc = base + q + co[v] * dp;
-                    if (q2on) sc += W2 * (q2g[v] + q2D(bx[pi], v));
                     ll dq = 0;
                     if (qOn) {
                         if (sc + (double)(AL - sv[v]) * (1 / 256.0) >= cut) return;  // the change is at least AL − sv[v]
@@ -2838,29 +2709,15 @@ vector<int> priced(double G, double w, double tEnd) {
             for (int s : rel[k + 1]) ready(s);
             t.ph += ks[j].dq, t.pu -= P.pin[v], t.h ^= zb[v], t.last = v;
             t.g += (p.last < N ? P.rc[(size_t)p.last * NS + v] : P.rs[v]) + P.c * P.O[v] * t.pu - pe[v] + (k == N ? P.re[v] : 0);
-            if (q2on) {
-                const int pj = (int)(ks[j].t >> 9), r = q2R[v], w = r >> 6;
-                const double dsc = q2D(bx[pj], v), d = W2 * (q2g[v] + dsc);
-                t.g += d, nbx.push_back(bx[pj]);
-                X24 &X = nbx.back();
-                X.sb[w] &= ~(1ULL << (r & 63));
-                for (int a = 0; a < 8; ++a) X.lo[a] -= a > w ? q2O[r] : 0, X.hi[a] -= a < w ? q2P[r] : 0;
-#ifdef LOCAL
-#ifdef PR_CHK
-                ncq.push_back({cq[pj][0] + dsc, cq[pj][1] + d});
-#endif
-#endif
-            }
             tree.push_back((ks[j].t >> 9) << 9 | eo[v]);
             for (int a = 0; a < NW; ++a) un[a] |= t.ue[a], aa[a] |= t.av[a], ia[a] &= t.ue[a];
             ++lc[v], p0 = min(p0, t.pu);
         }
         if (nb.empty()) return {};
         use = max((double)i / (double)nb.size(), use * 0.95);
-        swap(beam, nb), swap(bx, nbx), nbx.clear();
+        swap(beam, nb);
 #ifdef LOCAL
 #ifdef PR_CHK
-        if (q2on) swap(cq, ncq), ncq.clear(), q2Chk(beam);
         for (int y = 0; y < 50 && qOn; ++y) {
             const St &s = beam[chkR() % beam.size()];
             ++nChk, nBad += phiOf(s) != s.ph;
@@ -2916,26 +2773,6 @@ vector<int> priced(double G, double w, double tEnd) {
         if (stp) chkA();
 #endif
         for (int v = 0; v < N; ++v) dv[v] = pe[v] - old[v];
-        if (q2on) {
-            q2G(q2n);
-            for (int v = 0; v < N; ++v) dv[v] -= W2 * (q2n[v] - q2g[v]);
-#ifdef LOCAL
-#ifdef PR_CHK
-            for (int j = 0; j < z; ++j) {
-                double a = 0;
-                for (int v = 0; v < N; ++v)
-                    if (beam[j].ue[v >> 6] >> (v & 63) & 1) a += q2n[v] - q2g[v];
-                cq[j][1] -= W2 * a;
-            }
-#endif
-#endif
-            swap(q2g, q2n);
-#ifdef LOCAL
-#ifdef PR_CHK
-            q2Chk(beam);
-#endif
-#endif
-        }
         float tab[64][256];  // Σ of the changes of pi by byte of ue
         for (int a = 0; a < NW * 8; ++a) {
             tab[a][0] = 0;
@@ -2990,7 +2827,6 @@ vector<int> priced(double G, double w, double tEnd) {
          << " mu time " << muT << "\n";
 #ifdef PR_CHK
     cerr << "PR_CHK13 A " << ckA << " effP " << ckE << " add " << P.ckN << " mismatches " << ckAB + ckEB + P.ckB << "\n";
-    if (q2on) cerr << "PR_CHK24 states " << q2N << " scmax " << q2Se << " qmax " << q2Qe << " of " << q2Qr << " mismatches " << q2X + (q2Qe > 1e-9 * (1 + q2Qr)) << "\n";
 #endif
     cerr << fixed << setprecision(6) << "priced: W " << W0 << " min " << wmin << " mean " << (int)(done / N) << " best pts " << bestP << " states " << beam.size() << " redo " << redos << " T " << P.t / 1000
         << " err " << err / N << " rp " << rp << " pricing " << sec0 << " + " << P.all - sec0 << " beam=" << elapsed() - t00 << " t=" << elapsed() << "\n";

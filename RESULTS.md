@@ -32,6 +32,7 @@ To add a submission: add a row to **Submissions**, and a column to **Points per 
 | M13s | `d65e157` (`submit.cpp`) | 4.7 s | 911.061 | +1.421 | 36.44 | 105.3 | E-173 |
 | M13t | `592271e` (`submit.cpp`) | 4.7 s | 910.177 | -0.885 | 36.41 | 107.5 | E-178 |
 | M17 | `805e4bf` (`submit.cpp`) | 4.7 s | 911.081 | +0.904 (+0.019 vs M13s) | 36.44 | 101.9 | E-189 |
+| M24 | `e52c3bb` (`submit.cpp`) | 4.7 s | 910.476 | -0.605 | 36.42 | | E-203 (rejected; per-test points in E-203 only) |
 
 M2 and M5a have totals only (no per-test data). Totals from M5b on are sums of the per-test points; the CF page showed 874.194, 889.815 and 889.705 for M5b, M8a and M9.
 
