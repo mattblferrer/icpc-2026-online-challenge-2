@@ -15,7 +15,7 @@ It slightly underestimates: background requests aren't logged (≈5% of Opus cos
 
 ## Total
 
-**$393.50** for the whole project so far (2026-12-20, after M25's CF run): Opus $379.87, Sonnet $13.24, Haiku $0.06, web searches ≈ $0.34. That is 4,802 requests from `python scripts/cost.py --all`, covering every transcript since the first session on 2026-12-10. It counts low by about 5%, so `/cost` would show about $413. Refresh it with the same command.
+**$396.53** for the whole project so far (2026-12-20, after M27): Opus $382.91, Sonnet $13.24, Haiku $0.06, web searches ≈ $0.34. That is 4,818 requests from `python scripts/cost.py --all`, covering every transcript since the first session on 2026-12-10. It counts low by about 5%, so `/cost` would show about $416. Refresh it with the same command.
 
 ## Milestones
 
@@ -95,6 +95,8 @@ Milestone numbers match PLAN.md §7.
 | 24b2 | Fresh confirmation of q2 (w 1.71, guard 2.5): 48 new tests in `tests/wc2/`, pinned class runs, lab at W 4096 / 16384 against equal-time plain (E-201, U-54). Gate met in both halves | Sonnet / medium (`bench-runner`); main session decides | Sonnet 5.5 / medium (`bench-runner`) + Opus 5.5 main session | Opus 14 in, 5.3k out, 630.4k cache read, 233.3k cache write; Sonnet 24 in, 9.0k out, 678.8k cache read, 73.8k cache write | **$1.76** | `cost.py since 24b2`. Under the $2 to $3 guess. M24 so far $12.14. |
 | 24c | Port of q2 and the d_log guard into `main.cpp` (`PR_Q2` 1.71, `PR_Q2G` 2.5): identity with M17 on 123 tests × 4 settings, PR_CHK 5.1M state checks, port = lab on 70 tests, stress 3 × 648, final.py 96 runs, `submit.cpp` 63,421 (IM-73, E-202) | Opus / high (`solver-dev`) | Opus 5.5 / high (`solver-dev`) + main session | 176 in, 56.4k out, 12.87M cache read, 210.5k cache write | **$4.79** | `cost.py since 24c`, including the U-55 instruction and a d_log check by family in the main session. Within the $5 to $8 guess (just under). M24 so far $16.93. |
 | 25 | Priced beam on every tight test (IM-74): code, identity and stress checks, timed A/B on 331 tests (E-209), early-abort probe (E-210) | Opus / high (main session) | Opus 5.5 (main session) | 36 in, 28.0k out, 3.82M cache read, 66.3k cache write | **$1.85** | `cost.py since m25`, before the last answer and the CF run. Not delegated: the change was small and came out of round 5's scratch builds. |
+| 26 | Noise of the beam-or-SA lead and the value of a steadier rule, offline (E-212); closed, nothing built | Opus / high (main session) | Opus 5.5 (main session) | 8 in, 11.4k out, 1.20M cache read, 24.2k cache write | **$0.66** | `cost.py since m26`, before the last answer. |
+| 27 | R5-C late checkpoint: lab version and offline test (E-213); closed, nothing built | Opus / xhigh (main session) | Opus 5.5 (main session) | 16 in, 17.2k out, 2.09M cache read, 146.4k cache write | **$1.93** | `cost.py since ideac`, before the last answer. |
 
 ## Other tasks
 

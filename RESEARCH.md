@@ -284,7 +284,7 @@ Odds are judgement, for a gain on CF's total.
 | --- | --- | --- | --- | --- | --- |
 | R5-A | Beam on every tight test: no skip when the narrow beams die, `TTW_HB` off, beam ends 1 s earlier on those tests, SA if it dies, repair if over B | E-206, E-207 | +1 to +3 if #6 and #19 are of this kind; about −1 if #6 is a test where the beam loses | ≈ 1 in 3 | Opus / high |
 | R5-B | CF as a paired tuning signal: submit 3 to 5 settings (`PR_T`, orphan weights, `PR_G`) and compare on the 20 stable tests only | F-85 | +0.2 to +0.6 | ≈ 1 in 2 | Sonnet / medium, user submits |
-| R5-C | Late checkpoint: near level 375, re-solve prices for the top 1,000 to 2,000 states with their own unplaced sets and keep the best | Own-set prices correlate 0.65 to 0.75 with completions, the beam score 0.1 to 0.2; cost 0.05 to 0.1 ms per pass is an estimate | +0.5 to +1.5 | ≈ 1 in 6 | Opus / xhigh |
+| R5-C | Late checkpoint: near level 375, re-solve prices for the top 1,000 to 2,000 states with their own unplaced sets and keep the best | Own-set prices correlate 0.65 to 0.75 with completions, the beam score 0.1 to 0.2; cost 0.05 to 0.1 ms per pass is an estimate. **Tested 2026-12-20: no gain even with free pricing, and ≈ 3 ms per state (E-213, IR-52)** | +0.5 to +1.5 | ≈ 1 in 6 | Opus / xhigh |
 | R5-D | Islands: split the width into 4 to 8 lineages with shared prices and a quota each | None | +0.3 to +1 | ≈ 1 in 8 | Opus / high |
 | R5-E | Arc fixing: fix arcs that several narrow priced beams agree on, then run the wide beam on the smaller problem | None | +0.5 to +1 | ≈ 1 in 10 | Opus / high |
 
