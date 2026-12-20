@@ -1284,7 +1284,13 @@ vector<int> polishOrder(const vector<int> &start, double deadline) {
 #define TTW_HI -0.07  // ln(construction / short SA) above it: the wide beam gets the time; else the SA (13j)
 #endif
 #ifndef TTW_HB
-#define TTW_HB 0.005  // the same when the budget is tight (13j)
+#define TTW_HB 0.005  // tight budget: the beam always gets the time, but at a lead up to this it stops earlier (M25)
+#endif
+#ifndef TTW_RL
+#define TTW_RL 1.3  // s: that earlier stop, also when both narrow beams died; then low-T SA, or the normal SA if the beam fails
+#endif
+#ifndef TTW_RP
+#define TTW_RP 0.2  // s: repair when every final state of the priced beam is over the budget (M25; 0 = off)
 #endif
 #ifndef TTW_B
 #define TTW_B 0.6  // tight: the short SA's cost exceeds this share of the budget
@@ -2175,6 +2181,40 @@ struct Pricer {  // agents are EDF ranks
     }
 };
 
+// Valid order near an over-budget one, or empty: local search on f with a steep price on the excess cost (M25).
+double overF(const Eval &e) {
+    return logObjective(e.Gm, e.Em, e.cost) - 20 * max(0.0, (double)e.cost / (double)B - 1);
+}
+
+vector<int> repaired(vector<int> c) {
+    FastRng R(12345);
+    vector<int> d, best;
+    double f = overF(fullEval(c));
+    ld bestP = 0;
+    const double tE = elapsed() + TTW_RP;
+    for (int it = 0;; ++it) {
+#ifdef FIXED_ITERS
+        if (it == 100000) break;
+#else
+        if (it % 64 == 0 && elapsed() > tE) break;
+#endif
+        const int i = (int)(R.next() % (uint64_t)N), j = min(N - 1, i + 1 + (int)(R.next() % 60)), L = 1 + (int)(R.next() % 3), ty = (int)(R.next() % 3);
+        d = c;
+        if (ty == 0) swap(d[i], d[j]);
+        else if (ty == 1) rotate(d.begin() + i, d.begin() + min(i + L, j), d.begin() + j + 1);
+        else rotate(d.begin() + i, d.begin() + max(i, j + 1 - L), d.begin() + j + 1);
+        const Eval e = fullEval(d);
+        if (!e.cost) continue;  // breaks an interval or a precedence
+        if (e.valid && e.points > bestP) bestP = e.points, best = d;
+        const double g = overF(e);
+        if (g >= f) f = g, c = d;
+    }
+#ifdef LOCAL
+    cerr << "repair: " << bestP << " t=" << elapsed() << "\n";
+#endif
+    return best;
+}
+
 // A beam guided by position prices; G: gain around which the score is linearised; tEnd: deadline.
 vector<int> priced(double G, double w, double tEnd) {
     [[maybe_unused]] const double t00 = elapsed();
@@ -2805,7 +2845,8 @@ vector<int> priced(double G, double w, double tEnd) {
         }
     }
     ld bestP = -1;
-    vector<int> perm(N), best;
+    vector<int> perm(N), best, over;
+    double overB = -1e300;
     for (int i = 0; i < (int)beam.size(); ++i) {
         for (int j = N, q = i; j >= 1; --j) {
             const uint32_t t = tree[lv[j] + q];
@@ -2813,6 +2854,7 @@ vector<int> priced(double G, double w, double tEnd) {
         }
         const Eval e = fullEval(perm);
         if (e.valid && e.points > bestP) bestP = e.points, best = perm;
+        if (!e.valid && e.cost && overF(e) > overB) overB = overF(e), over = perm;
 #ifdef LOCAL
         double g = asg.A[(size_t)N * n + perm[0]] + asg.A[(size_t)perm[N - 1] * n + N];
         for (int j = 0; j + 1 < N; ++j) g += asg.A[(size_t)perm[j] * n + perm[j + 1]];
@@ -2831,6 +2873,7 @@ vector<int> priced(double G, double w, double tEnd) {
     cerr << fixed << setprecision(6) << "priced: W " << W0 << " min " << wmin << " mean " << (int)(done / N) << " best pts " << bestP << " states " << beam.size() << " redo " << redos << " T " << P.t / 1000
         << " err " << err / N << " rp " << rp << " pricing " << sec0 << " + " << P.all - sec0 << " beam=" << elapsed() - t00 << " t=" << elapsed() << "\n";
 #endif
+    if (TTW_RP > 0 && best.empty() && !over.empty()) best = repaired(over);
     return best;
 }
 #endif
@@ -3198,8 +3241,10 @@ int main(int argc, char **argv) {
         }
 #endif
 #endif
-        if (TTW && eInit.valid && !consOrd.empty()) {
-            const Eval eC = take(polished(consOrd, elapsed() + POLISH_RES), "narrow beam");
+        if (TTW && eInit.valid) {
+            const bool died = consOrd.empty();  // no lead then, but the priced beam often survives (M25)
+            Eval eC = eOut;
+            if (!died) eC = take(polished(consOrd, elapsed() + POLISH_RES), "narrow beam");
             Anneal sh;
 #ifdef FIXED_ITERS
             sh.iters = (ll)(FIXED_ITERS * TTW_T / 4.0) / 256 * 256, full.iters -= sh.iters;
@@ -3213,23 +3258,29 @@ int main(int argc, char **argv) {
 #ifdef LOCAL
             cerr << "lead " << lead << " cost/B " << (double)eS.cost / (double)B << "\n";
 #endif
-            if (lead > ((double)eS.cost > TTW_B * (double)B ? TTW_HB : TTW_HI)) {
+            const bool tight = (double)eS.cost > TTW_B * (double)B, weak = died || (tight && lead <= TTW_HB);
+            if (tight || died || lead > TTW_HI) {
                 bs.wmax = max(bs.wmax, 65536.0);
                 bool ok = false;
 #if PRICE
                 if (__builtin_cpu_supports("avx2") && __builtin_cpu_supports("fma")) {
                     const Assign a = asg;
                     const double g = asgF;
-                    vector<int> p = priced((double)eOut.Gm / 1000.0, PR_W, TIME_LIMIT - TTW_L);
+                    vector<int> p = priced((double)eOut.Gm / 1000.0, PR_W, TIME_LIMIT - (weak ? TTW_RL : TTW_L));
                     const Eval e = fullEval(p);
                     if (e.valid && e.points > fullEval(consOrd).points) consOrd = p, ok = true;
                     asg = a, asgF = g;  // for construct()
                 }
 #endif
-                if (!ok) build(TTW_WMAX, TIME_LIMIT - TTW_L);
-                full.tm = TTW_TM, full.restarts = false, init = fullEval(consOrd).points > eOut.points ? consOrd : out;
+                bool more = !ok && !weak;  // the old wide beam, if time is left
+#ifndef FIXED_ITERS
+                more = more && elapsed() < TIME_LIMIT - TTW_L;
+#endif
+                if (more) build(TTW_WMAX, TIME_LIMIT - TTW_L);
+                if (ok || !weak) full.tm = TTW_TM, full.restarts = false;
+                init = fullEval(consOrd).points > eOut.points ? consOrd : out;
 #ifdef FIXED_ITERS
-                full.iters = (ll)(FIXED_ITERS * TTW_L / 4.0) / 256 * 256;
+                full.iters = (ll)(FIXED_ITERS * (weak ? TTW_RL : TTW_L) / 4.0) / 256 * 256;
 #endif
             }
         }

@@ -1,4 +1,3 @@
-// M17 (805e4bf) resubmitted after M24
 #include <bits/stdc++.h>
 #include <immintrin.h>
 using namespace std;using ll=long long;
@@ -241,8 +240,12 @@ forn(y,nb)copy(&z[y*8],&z[y*8]+8,fk+B[y]);s[k]=addVisits(z.data(),&b[(size_t)k*l
 const double sc=1e30/max(s[k],1e-30);forn(l,nb)forn(y,8)pr[B[l]+y]=(float)((double)z[l*8+y]*b[(size_t)k*ld+B[l]+y]*sc);}}if(!a)for(int k=k0+1;k<=N;++k)for(int i:row[0][k])
 if(1e30*f[(size_t)k*ld+i]*b[(size_t)k*ld+i]>=s[k]*1e-5*min((double)xs[i],x[id[i]]))add(1,k,i);forn(i,m)vis[id[i]]=xn[i]+xs[i];if(!a)few=true,left=4;}const double dt=elapsed()-t0;
 all+=dt,sec=0.95*sec+dt,unit=0.95*unit+(fwd+1)*(N-k0);return true;}double step(vd &d,double eta,double mu){double e=0;forn(v,N)if(x[v]>0){e+=fabs(vis[v]-x[v]);
-d[v]=mu*d[v]-eta*t*max(-30.0,min(30.0,log(max(vis[v],1e-30)/x[v])));pi[v]+=d[v];}return e;}};vi priced(double G,double w,double tEnd){[[maybe_unused]]const double t00=elapsed();buildAssign(G);
-const int n=N+1,NW=(N+63)>>6;Pricer P;vi so(N),eo(N),er(N),le(N),te(N);iota(all(so),0),iota(all(eo),0);sort(all(eo),edfBefore);forn(i,N)er[eo[i]]=i,le[i]=tl[eo[i]],te[i]=tr[eo[i]];
+d[v]=mu*d[v]-eta*t*max(-30.0,min(30.0,log(max(vis[v],1e-30)/x[v])));pi[v]+=d[v];}return e;}};double overF(const Eval&e){return logObjective(e.Gm,e.Em,e.cost)-20*max(0.0,(double)e.cost/(double)B-1);}
+vi repaired(vi c){FastRng R(12345);vi d,best;double f=overF(fullEval(c));ld bestP=0;const double tE=elapsed()+0.2;for(int it=0;;++it){if(it%64==0&&elapsed()>tE)break;
+const int i=(int)(R.next()%(uint64_t)N),j=min(N-1,i+1+(int)(R.next()%60)),L=1+(int)(R.next()%3),ty=(int)(R.next()%3);d=c;if(ty==0)swap(d[i],d[j]);
+else if(ty==1)rotate(d.begin()+i,d.begin()+min(i+L,j),d.begin()+j+1);else rotate(d.begin()+i,d.begin()+max(i,j+1-L),d.begin()+j+1);const Eval e=fullEval(d);if(!e.cost)continue;
+if(e.valid&&e.points>bestP)bestP=e.points,best=d;const double g=overF(e);if(g>=f)f=g,c=d;}return best;}vi priced(double G,double w,double tEnd){[[maybe_unused]]const double t00=elapsed();
+buildAssign(G);const int n=N+1,NW=(N+63)>>6;Pricer P;vi so(N),eo(N),er(N),le(N),te(N);iota(all(so),0),iota(all(eo),0);sort(all(eo),edfBefore);forn(i,N)er[eo[i]]=i,le[i]=tl[eo[i]],te[i]=tr[eo[i]];
 sort(all(so),[&](int a,int b){ll x=O[eo[a]]*pin[eo[b]],y=O[eo[b]]*pin[eo[a]];return x!=y?x<y:a<b;});
 P.lo=le,P.hi=te,P.rc.resize((size_t)N*((N+7)& ~7),1e9f),P.rs.resize(N),P.re.resize(N),P.O.resize(N),P.pin.resize(N);
 P.pi.assign(N,0),P.Ts.assign(N+1,0),P.Ps.assign(N+1,0),P.q.assign(N,0),P.x.assign(N,1),P.vis.assign(N,0);P.c=1/(asgF*(double)B);forn(i,N){const int u=eo[i];
@@ -317,8 +320,9 @@ P.q[v]=lc[v]/(double)z,P.x[v]=un[v>>6]>>(v&63)&1?max((double)c,0.5)/ns:0;}refere
 if(np>1){P.step(d,0.2,0.6);if(stp)muStep();if(!P.pass(rp,false))return{};}effP(k);if(stp&&np==1)muStep();forn(v,N)dv[v]=pe[v]-old[v];float tab[64][256];forn(a,NW*8){tab[a][0]=0;fore(y,1,256){
 const int v=a*8+__builtin_ctz(y);tab[a][y]=tab[a][y&(y-1)]+(v<N?dv[v]:0);}}const int G=min(k,2);forn(j,z){St&s=beam[j];double p=0;uint32_t a=j;forn(l,G){const uint32_t y=tree[lv[k-l]+a];
 p+=dv[er[y&511]],a=y>>9;}if(sm[a]!=k){double u=p;forn(w,NW){const uint64_t y=s.ue[w];const auto*T=tab+w*8;u+=((T[0][y&255]+T[1][y>>8&255])+(T[2][y>>16&255]+T[3][y>>24&255]))+
-((T[4][y>>32&255]+T[5][y>>40&255])+(T[6][y>>48&255]+T[7][y>>56]));}sm[a]=k,sum[a]=u;}s.g+=sum[a]-p;}}ld bestP= -1;vi perm(N),best;forn(i,sz(beam)){for(int j=N,q=i;j>=1;--j){
-const uint32_t t=tree[lv[j]+q];perm[j-1]=t&511,q=t>>9;}const Eval e=fullEval(perm);if(e.valid&&e.points>bestP)bestP=e.points,best=perm;}return best;}
+((T[4][y>>32&255]+T[5][y>>40&255])+(T[6][y>>48&255]+T[7][y>>56]));}sm[a]=k,sum[a]=u;}s.g+=sum[a]-p;}}ld bestP= -1;vi perm(N),best,over;double overB= -1e300;forn(i,sz(beam)){for(int j=N,q=i;j>=1;--j){
+const uint32_t t=tree[lv[j]+q];perm[j-1]=t&511,q=t>>9;}const Eval e=fullEval(perm);if(e.valid&&e.points>bestP)bestP=e.points,best=perm;if(!e.valid&&e.cost&&overF(e)>overB)overB=overF(e),over=perm;}
+if(0.2>0&&best.empty()&& !over.empty())best=repaired(over);return best;}
 #endif
 struct Anneal{double stop=4.7;double tm=1;bool restarts=true;ll iters=0;};vi anneal(const vi &start,const Anneal&as){if(N<2||elapsed()>=as.stop)return start;SAState cur;cur.initSA(start);
 if(cur.cost>B|| !fullEval(start).valid)return start;checkSA(cur,"start");FastRng R(0x9E3779B97F4A7C15ULL);if(TGT_PCT>0)buildCandidates((double)(QsumM+cur.Gm)*1e-3);setMoveMix();
@@ -348,12 +352,13 @@ while(f>>x)perm.pb((int)x-1);printEval(fullEval(perm),cerr);return 0;}vi init=bu
 Eval e=fullEval(p);const bool better=e.valid&&(!eOut.valid||e.points>eOut.points);if(better)out=p,eOut=e;return e;};Anneal full;auto polished=[&](const vi &p,double stop){if(p.empty())return p;
 if(!candK)buildCandidates((double)(QsumM+fullEval(p).Gm)*1e-3);return polishOrder(p,stop);};bool con=M>0;forn(v,N)con|=lo[v]!=1||hi[v]!=N;if(N>=3&&con&&tightOk&&elapsed()<TIME_LIMIT/2){
 setSmithKeys(0);Beam bs;auto build=[&](double w,double t){bs.w=w,bs.tEnd=t;vi p=construct(bs);const Eval e=fullEval(p);if(e.valid&&(consOrd.empty()||e.points>fullEval(consOrd).points))consOrd=p;};
-build(1?1024:4096,elapsed()+(1?0.25:0.6));if(1&&consOrd.empty())build(4096,elapsed()+0.6);if(1&&eInit.valid&& !consOrd.empty()){const Eval eC=take(polished(consOrd,elapsed()+0.03),"narrow beam");
-Anneal sh;sh.stop=elapsed()+0.3,sh.restarts=false;vi keep;swap(keep,consOrd);const Eval eS=take(anneal(init,sh),"short SA");swap(keep,consOrd);
-const double lead=(double)(logl(eC.points)-logl(eS.points));if(lead>((double)eS.cost>0.6*(double)B?0.005:(-0.07))){bs.wmax=max(bs.wmax,65536.0);bool ok=false;
+build(1?1024:4096,elapsed()+(1?0.25:0.6));if(1&&consOrd.empty())build(4096,elapsed()+0.6);if(1&&eInit.valid){const bool died=consOrd.empty();Eval eC=eOut;
+if(!died)eC=take(polished(consOrd,elapsed()+0.03),"narrow beam");Anneal sh;sh.stop=elapsed()+0.3,sh.restarts=false;vi keep;swap(keep,consOrd);const Eval eS=take(anneal(init,sh),"short SA");
+swap(keep,consOrd);const double lead=(double)(logl(eC.points)-logl(eS.points));const bool tight=(double)eS.cost>0.6*(double)B,weak=died||(tight&&lead<=0.005);if(tight||died||lead>(-0.07)){
+bs.wmax=max(bs.wmax,65536.0);bool ok=false;
 #if PRICE
-if(__builtin_cpu_supports("avx2")&&__builtin_cpu_supports("fma")){const Assign a=asg;const double g=asgF;vi p=priced((double)eOut.Gm/1000.0,1024,TIME_LIMIT-0.3);const Eval e=fullEval(p);
+if(__builtin_cpu_supports("avx2")&&__builtin_cpu_supports("fma")){const Assign a=asg;const double g=asgF;vi p=priced((double)eOut.Gm/1000.0,1024,TIME_LIMIT-(weak?1.3:0.3));const Eval e=fullEval(p);
 if(e.valid&&e.points>fullEval(consOrd).points)consOrd=p,ok=true;asg=a,asgF=g;}
 #endif
-if(!ok)build(32768,TIME_LIMIT-0.3);full.tm=0.03,full.restarts=false,init=fullEval(consOrd).points>eOut.points?consOrd:out;}}if(!consOrd.empty())full.stop-=0.03;}
-if(fullEval(init).valid)take(anneal(init,full),"SA");if(!consOrd.empty())take(polished(consOrd,TIME_LIMIT),"construction");printOrder(out);}
+bool more= !ok&& !weak;more=more&&elapsed()<TIME_LIMIT-0.3;if(more)build(32768,TIME_LIMIT-0.3);if(ok|| !weak)full.tm=0.03,full.restarts=false;init=fullEval(consOrd).points>eOut.points?consOrd:out;}}
+if(!consOrd.empty())full.stop-=0.03;}if(fullEval(init).valid)take(anneal(init,full),"SA");if(!consOrd.empty())take(polished(consOrd,TIME_LIMIT),"construction");printOrder(out);}
