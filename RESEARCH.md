@@ -266,6 +266,30 @@ For eight milestones, the beam's score was improved along one line: information 
 
 The bold options (B4, B5) aren't worth starting with 9 days left unless R1, B2 or B3 points at the shape of the construction. M17 stays the final submission until a change clears a timed gate.
 
+## 8. Round 5 (2026-12-20, after M24): risky ideas for the last two days
+
+Standing: best 911.395 (M17r), top 50 ≈ 914.5, rank 1 = 915.5 (F-87). The contest ends 2026-12-22 10:59 UTC.
+
+### 8.1 Findings
+
+- **A whole class of tests never gets the priced beam.** When the budget is nearly binding and the cost scales are wide, the narrow beams die or the lead is too small, and M17 falls back to the SA. Sending those tests to the beam gains 3.5% each, +1.25% over 81 such tests, and costs nothing on 79 older tight tests (F-86, E-206, E-207).
+- **CF's noise sits in five tests.** On the other 20, a single submission resolves about 0.1 to 0.15 points (F-85).
+- A cost multiplier (E-205) and a width profile (E-208) don't help.
+
+### 8.2 Ideas, ranked
+
+Odds are judgement, for a gain on CF's total.
+
+| # | Idea | Evidence | Upside on CF | Odds | Model / effort |
+| --- | --- | --- | --- | --- | --- |
+| R5-A | Beam on every tight test: no skip when the narrow beams die, `TTW_HB` off, beam ends 1 s earlier on those tests, SA if it dies, repair if over B | E-206, E-207 | +1 to +3 if #6 and #19 are of this kind; about −1 if #6 is a test where the beam loses | ≈ 1 in 3 | Opus / high |
+| R5-B | CF as a paired tuning signal: submit 3 to 5 settings (`PR_T`, orphan weights, `PR_G`) and compare on the 20 stable tests only | F-85 | +0.2 to +0.6 | ≈ 1 in 2 | Sonnet / medium, user submits |
+| R5-C | Late checkpoint: near level 375, re-solve prices for the top 1,000 to 2,000 states with their own unplaced sets and keep the best | Own-set prices correlate 0.65 to 0.75 with completions, the beam score 0.1 to 0.2; cost 0.05 to 0.1 ms per pass is an estimate | +0.5 to +1.5 | ≈ 1 in 6 | Opus / xhigh |
+| R5-D | Islands: split the width into 4 to 8 lineages with shared prices and a quota each | None | +0.3 to +1 | ≈ 1 in 8 | Opus / high |
+| R5-E | Arc fixing: fix arcs that several narrow priced beams agree on, then run the wide beam on the smaller problem | None | +0.5 to +1 | ≈ 1 in 10 | Opus / high |
+
+Not worth the risk now: multithreading, a later stop or a CPU-time stop (U-10), probing CF for test features (IR-1).
+
 ## Sources
 
 - [ICPC Challenge (Challenge 1) announcement](https://codeforces.com/blog/entry/155646)
