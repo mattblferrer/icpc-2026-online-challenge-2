@@ -1768,7 +1768,7 @@ vector<int> construct(const Beam &bs) {
 #define PR_WMAX 131072
 #endif
 #ifndef PR_T
-#define PR_T 2.3  // final temperature, in units of S
+#define PR_T 3  // final temperature, in units of S
 #endif
 #ifndef PR_T0
 #define PR_T0 5.0  // initial temperature / final

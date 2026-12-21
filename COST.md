@@ -15,7 +15,7 @@ It slightly underestimates: background requests aren't logged (≈5% of Opus cos
 
 ## Total
 
-**$396.53** for the whole project so far (2026-12-20, after M27): Opus $382.91, Sonnet $13.24, Haiku $0.06, web searches ≈ $0.34. That is 4,818 requests from `python scripts/cost.py --all`, covering every transcript since the first session on 2026-12-10. It counts low by about 5%, so `/cost` would show about $416. Refresh it with the same command.
+**$401.86** for the whole project so far (2026-12-21, after M28): Opus $388.24, Sonnet $13.24, Haiku $0.06, web searches ≈ $0.34. That is 4,856 requests from `python scripts/cost.py --all`, covering every transcript since the first session on 2026-12-10. It counts low by about 5%, so `/cost` would show about $422. Refresh it with the same command.
 
 ## Milestones
 
@@ -97,6 +97,7 @@ Milestone numbers match PLAN.md §7.
 | 25 | Priced beam on every tight test (IM-74): code, identity and stress checks, timed A/B on 331 tests (E-209), early-abort probe (E-210) | Opus / high (main session) | Opus 5.5 (main session) | 36 in, 28.0k out, 3.82M cache read, 66.3k cache write | **$1.85** | `cost.py since m25`, before the last answer and the CF run. Not delegated: the change was small and came out of round 5's scratch builds. |
 | 26 | Noise of the beam-or-SA lead and the value of a steadier rule, offline (E-212); closed, nothing built | Opus / high (main session) | Opus 5.5 (main session) | 8 in, 11.4k out, 1.20M cache read, 24.2k cache write | **$0.66** | `cost.py since m26`, before the last answer. |
 | 27 | R5-C late checkpoint: lab version and offline test (E-213); closed, nothing built | Opus / xhigh (main session) | Opus 5.5 (main session) | 16 in, 17.2k out, 2.09M cache read, 146.4k cache write | **$1.93** | `cost.py since ideac`, before the last answer. |
+| 28 | R5-B: setting screen, two timed A/Bs, CF comparison (E-214 to E-216) | Sonnet / medium | Opus 5.5 (main session) | 80 in, 32.2k out, 7.70M cache read, 356.2k cache write | **$5.03** | `cost.py since m28`, before the last answer. |
 
 ## Other tasks
 

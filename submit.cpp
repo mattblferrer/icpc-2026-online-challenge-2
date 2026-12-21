@@ -1,4 +1,3 @@
-// M17 (805e4bf) resubmitted after M24
 #include <bits/stdc++.h>
 #include <immintrin.h>
 using namespace std;using ll=long long;
@@ -263,7 +262,7 @@ const float o=m;dd=(float)(0.5*dd+ce*(Cv[kk]-Cu[kk-1])),m=max(0.f,(float)(m+dd))
 timed([&](){vi af;forn(a,N)if(!xd[a]&& !(P.x[a]>0)){xd[a]=1;for(int j:inc[a])af.pb(arcs[j].u^arcs[j].v^a);}sort(all(af)),af.erase(unique(all(af)),af.end());for(int b:af)
 if(!xd[b])rowA(b,&P.Am[(size_t)b*S]),P.dirtyAg.pb(b);});};auto effP=[&](int k){pe=P.pi;if(pmOn)for(const Arc&e:arcs){const int lo=max(e.r0,k+1);
 if(P.x[e.u]>0&&P.x[e.v]>0&&lo<=e.r1)pe[e.u]+=1*(double)suf[e.off+lo-e.r0],pe[e.v]-=1*(double)suf[e.off+lo-e.r0];}};vd d(N,0);[[maybe_unused]]double err=0;int its=60;for(int it=0;;++it){
-const double t=2.3*1000*pow(5.0,1-min(1.0,floor(8*it/(0.6*its))/8));if(t!=P.t)P.setT(t),P.open(0);if(!(it%3))P.few=false;if(!P.pass())return{};if(it>=its)break;
+const double t=3*1000*pow(5.0,1-min(1.0,floor(8*it/(0.6*its))/8));if(t!=P.t)P.setT(t),P.open(0);if(!(it%3))P.few=false;if(!P.pass())return{};if(it>=its)break;
 if(!it)its=max(10,min(its,(int)(0.25*(tEnd-elapsed())/P.sec)));err=P.step(d,0.1,0.8);if(pmOn){muStep(),++nPre;}}effP(0);mt19937_64 zr(12345);vector<uint64_t>zb(N),zl(N);forn(v,N)zb[v]=zr(),zl[v]=zr();
 struct St{uint64_t ue[8],av[8];unsigned char nu[8];int last;uint64_t h;double g,pu;ll ph;};struct Key{double sc;uint64_t h;uint32_t t;int dq;};const bool qOn=3>0||1>0;struct QE{int u,w;};
 vector<vector<QE>>oi(N),oo(N),mq(N),rq(N);vll cv(N,0),cl(N,0),sv(N,0);ll svx=0;if(qOn){const int m=P.m,L=P.ld,A=P.lastA;vf M((size_t)m*L,0.f),g(L+8),out(L+8);vector<const float*>rows;vi us;
