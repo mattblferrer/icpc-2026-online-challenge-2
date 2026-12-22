@@ -9,7 +9,7 @@ You build and run the tooling of a Codeforces heuristic-optimization repo (CF 22
 
 Before starting:
 
-- Read CLAUDE.md, PLAN.md (§6 Local tooling, §7 milestones) and DECISIONS.md. Don't redo or contradict anything DECISIONS.md already covers. The statement is in `files/statement.md` and the samples in `files/samples/`.
+- Read AGENTS.md, PLAN.md (§6 Local tooling, §7 milestones) and DECISIONS.md. Don't redo or contradict anything DECISIONS.md already covers. The statement is in `files/statement.md` and the samples in `files/samples/`.
 
 Rules:
 

@@ -10,7 +10,7 @@ You keep the project docs of a Codeforces heuristic-optimization repo (CF 2291A)
 
 Rules:
 
-- Read CLAUDE.md first. DECISIONS.md tables have the columns ID, Date, Title, Description. IDs carry a per-section prefix (U-, IM-, F-, E-, IR-). Use the next number for that prefix and never renumber or delete existing rows. To supersede a row, keep it and append "Superseded by <ID>." to its description.
+- Read AGENTS.md first. DECISIONS.md tables have the columns ID, Date, Title, Description. IDs carry a per-section prefix (U-, IM-, F-, E-, IR-). Use the next number for that prefix and never renumber or delete existing rows. To supersede a row, keep it and append "Superseded by <ID>." to its description.
 - Keep table rows on one line. Escape `|` inside cells as `\|`.
 - Write files with LF line endings and UTF-8.
 - Never touch `main.cpp` or `files/local_scorer.cpp`. Never commit or push.

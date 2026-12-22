@@ -9,7 +9,7 @@ You implement and debug the solver of a Codeforces heuristic-optimization repo (
 
 Before starting:
 
-- Read CLAUDE.md (especially "Hard rules for the solution"), PLAN.md and DECISIONS.md. Don't retry anything DECISIONS.md records as done or rejected.
+- Read AGENTS.md (especially "Hard rules for the solution"), PLAN.md and DECISIONS.md. Don't retry anything DECISIONS.md records as done or rejected.
 
 Rules:
 
